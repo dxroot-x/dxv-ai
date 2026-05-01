@@ -5,6 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -28,6 +38,7 @@ interface ConnectionsToolbarProps {
   onRemoveExpired: () => Promise<number>;
   onRemoveBanned: () => Promise<number>;
   onRemoveExhausted: () => Promise<number>;
+  onRemoveProvider: (provider: string) => Promise<number>;
   onExport: () => void;
   onImport: (data: unknown) => void;
   onRefresh: () => void;
@@ -47,6 +58,7 @@ export function ConnectionsToolbar({
   onRemoveExpired,
   onRemoveBanned,
   onRemoveExhausted,
+  onRemoveProvider,
   onExport,
   onImport,
   onRefresh,
@@ -59,6 +71,18 @@ export function ConnectionsToolbar({
   refreshStats,
 }: ConnectionsToolbarProps) {
   const importRef = useRef<HTMLInputElement>(null);
+  const selectedProvider = fetchParams.provider || "";
+  const selectedProviderLabel = selectedProvider === "codebuddy"
+    ? "CodeBuddy"
+    : selectedProvider === "cline"
+      ? "Cline"
+      : selectedProvider === "kiro"
+        ? "Kiro"
+        : selectedProvider === "qoder"
+          ? "Qoder"
+          : selectedProvider === "codex"
+            ? "Codex"
+            : "selected provider";
 
   return (
     <>
@@ -115,6 +139,48 @@ export function ConnectionsToolbar({
             <Trash2 className="h-3.5 w-3.5" />
             Remove Exhausted
           </Button>
+          <Dialog>
+            <DialogTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-high-impact/50 text-high-impact hover:bg-high-impact/10"
+                  disabled={!selectedProvider}
+                />
+              }
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Provider
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Delete {selectedProviderLabel} Accounts</DialogTitle>
+                <DialogDescription>
+                  This will permanently delete all accounts for <strong>{selectedProviderLabel}</strong>. This action cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+                <DialogClose
+                  render={
+                    <Button
+                      variant="destructive"
+                      onClick={async () => {
+                        if (!selectedProvider) { toast.error("Select a provider first"); return; }
+
+                        const removed = await onRemoveProvider(selectedProvider);
+                        if (removed > 0) { toast.success(`Deleted ${removed} ${selectedProviderLabel} accounts`); refreshStats(); }
+                        else toast(`No ${selectedProviderLabel} accounts to delete`);
+                      }}
+                    />
+                  }
+                >
+                  Delete All
+                </DialogClose>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           <Button
             variant="outline"
             size="sm"
@@ -178,7 +244,7 @@ export function ConnectionsToolbar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Providers</SelectItem>
-            <SelectItem value="Service">Service (CB)</SelectItem>
+            <SelectItem value="codebuddy">CodeBuddy (CB)</SelectItem>
             <SelectItem value="cline">Cline (CL)</SelectItem>
             <SelectItem value="kiro">Kiro (KR)</SelectItem>
             <SelectItem value="qoder">Qoder (QD)</SelectItem>

@@ -8,8 +8,9 @@ import { log } from "../utils/logger.ts";
 export interface ProxySource {
   id: string;
   name: string;
-  type: "http" | "socks4" | "socks5";
+  type: ProxyType;
   url: string;
+  format?: "text" | "geonode";
 }
 
 export interface ScrapedProxy {
@@ -36,6 +37,10 @@ export interface ScrapeJob {
   concurrency: number;
 }
 
+export interface ScrapeOptions {
+  geonodeCountry?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Sources
 // ---------------------------------------------------------------------------
@@ -44,6 +49,7 @@ const SOURCES: ProxySource[] = [
   { id: "speedx-socks5", name: "TheSpeedX SOCKS5", type: "socks5", url: "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/socks5.txt" },
   { id: "speedx-socks4", name: "TheSpeedX SOCKS4", type: "socks4", url: "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/socks4.txt" },
   { id: "speedx-http", name: "TheSpeedX HTTP", type: "http", url: "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/http.txt" },
+  { id: "geonode-http", name: "Geonode SG HTTP/SOCKS5", type: "http", url: "https://proxylist.geonode.com/api/proxy-list?country=SG&protocols=http%2Csocks5&limit=500&page=1&sort_by=lastChecked&sort_type=desc", format: "geonode" },
   { id: "clarketm-http", name: "clarketm HTTP", type: "http", url: "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt" },
   { id: "monosans-http", name: "monosans HTTP", type: "http", url: "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt" },
   { id: "monosans-socks5", name: "monosans SOCKS5", type: "socks5", url: "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt" },
@@ -53,6 +59,32 @@ const SOURCES: ProxySource[] = [
 const HEALTH_CHECK_URL = "http://httpbin.org/ip";
 const TEST_TIMEOUT = 8_000;
 const HOST_PORT_RE = /^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/;
+
+type ProxyType = "http" | "socks4" | "socks5";
+
+interface RawProxy {
+  url: string;
+  type: ProxyType;
+  source: string;
+}
+
+interface SourceFetchContext {
+  options: ScrapeOptions;
+}
+
+interface GeonodeProxyItem {
+  ip?: unknown;
+  port?: unknown;
+  protocols?: unknown;
+}
+
+interface GeonodeProxyResponse {
+  data?: unknown;
+}
+
+type FetchInitWithProxy = RequestInit & { proxy: string };
+
+const GEONODE_COUNTRY_RE = /^[A-Z]{2}$/;
 
 // ---------------------------------------------------------------------------
 // Module-level job state
@@ -93,7 +125,7 @@ export function getScrapeStatus(): ScrapeJob {
  * @param sourceIds Which sources to scrape. Empty or undefined = all.
  * @param concurrency How many proxies to test in parallel (default 50).
  */
-export async function startScrape(sourceIds?: string[], concurrency?: number): Promise<void> {
+export async function startScrape(sourceIds?: string[], concurrency?: number, options: ScrapeOptions = {}): Promise<void> {
   if (currentJob.status === "fetching" || currentJob.status === "testing") {
     throw new Error("A scrape job is already running. Wait for it to finish or check status.");
   }
@@ -127,7 +159,7 @@ export async function startScrape(sourceIds?: string[], concurrency?: number): P
   log.info(`Scrape job ${currentJob.id.slice(0, 8)} started — ${selectedSources.length} source(s), concurrency ${jobConcurrency}`);
 
   // Run in background (non-blocking)
-  runScrapeJob(selectedSources, jobConcurrency).catch((err) => {
+  runScrapeJob(selectedSources, jobConcurrency, options).catch((err) => {
     currentJob.status = "error";
     currentJob.error = String(err);
     log.error(`Scrape job failed: ${err}`);
@@ -186,14 +218,15 @@ export async function integrateResults(proxyUrls?: string[]): Promise<{ added: n
 /**
  * Fetch proxy lists from all selected sources, deduplicate, test, and store results.
  */
-async function runScrapeJob(sources: ProxySource[], concurrency: number): Promise<void> {
+async function runScrapeJob(sources: ProxySource[], concurrency: number, options: ScrapeOptions): Promise<void> {
   // Phase 1: Fetch all sources
-  const rawProxies: { url: string; type: string; source: string }[] = [];
+  const rawProxies: RawProxy[] = [];
 
   for (const source of sources) {
     try {
-      log.info(`Fetching ${source.name} (${source.url})`);
-      const res = await fetch(source.url, {
+      const url = buildSourceUrl(source, { options });
+      log.info(`Fetching ${source.name} (${url})`);
+      const res = await fetch(url, {
         signal: AbortSignal.timeout(15_000),
       });
 
@@ -202,27 +235,13 @@ async function runScrapeJob(sources: ProxySource[], concurrency: number): Promis
         continue;
       }
 
-      const text = await res.text();
-      const lines = text.split(/\r?\n/);
-      let count = 0;
+      const fetchedProxies = source.format === "geonode"
+        ? await parseGeonodeResponse(res, source)
+        : await parseTextResponse(res, source);
 
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line || line.startsWith("#")) continue;
+      rawProxies.push(...fetchedProxies);
 
-        // Extract host:port — some lists may have extra columns
-        const hostPort = line.split(/\s+/)[0];
-        if (!HOST_PORT_RE.test(hostPort)) continue;
-
-        rawProxies.push({
-          url: `${source.type}://${hostPort}`,
-          type: source.type,
-          source: source.id,
-        });
-        count++;
-      }
-
-      log.ok(`${source.name}: ${count} proxies fetched`);
+      log.ok(`${source.name}: ${fetchedProxies.length} proxies fetched`);
     } catch (err) {
       log.warn(`Error fetching ${source.name}: ${err}`);
     }
@@ -278,6 +297,83 @@ async function runScrapeJob(sources: ProxySource[], concurrency: number): Promis
   );
 }
 
+function buildSourceUrl(source: ProxySource, context: SourceFetchContext): string {
+  if (source.format !== "geonode" || !context.options.geonodeCountry) return source.url;
+
+  const country = context.options.geonodeCountry.trim().toUpperCase();
+  if (!GEONODE_COUNTRY_RE.test(country)) return source.url;
+
+  const url = new URL(source.url);
+  url.searchParams.set("country", country);
+  return url.toString();
+}
+
+function parseHostPort(hostPort: string, source: ProxySource, type: ProxyType = source.type): RawProxy | null {
+  if (!HOST_PORT_RE.test(hostPort)) return null;
+
+  return {
+    url: `${type}://${hostPort}`,
+    type,
+    source: source.id,
+  };
+}
+
+async function parseTextResponse(res: Response, source: ProxySource): Promise<RawProxy[]> {
+  const text = await res.text();
+  const lines = text.split(/\r?\n/);
+  const proxies: RawProxy[] = [];
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+
+    // Extract host:port — some lists may have extra columns
+    const hostPort = line.split(/\s+/)[0];
+    const proxy = parseHostPort(hostPort, source);
+    if (!proxy) continue;
+
+    proxies.push(proxy);
+  }
+
+  return proxies;
+}
+
+async function parseGeonodeResponse(res: Response, source: ProxySource): Promise<RawProxy[]> {
+  const body = await res.json() as GeonodeProxyResponse;
+  if (!Array.isArray(body.data)) return [];
+
+  const proxies: RawProxy[] = [];
+
+  for (const item of body.data) {
+    if (!isGeonodeProxyItem(item)) continue;
+
+    const hostPort = `${item.ip}:${item.port}`;
+    const protocol = chooseGeonodeProtocol(item.protocols);
+    if (!protocol) continue;
+
+    const proxy = parseHostPort(hostPort, source, protocol);
+    if (!proxy) continue;
+
+    proxies.push(proxy);
+  }
+
+  return proxies;
+}
+
+function isGeonodeProxyItem(value: unknown): value is GeonodeProxyItem {
+  if (!value || typeof value !== "object") return false;
+
+  const item = value as Record<string, unknown>;
+  return typeof item.ip === "string" && (typeof item.port === "string" || typeof item.port === "number");
+}
+
+function chooseGeonodeProtocol(protocols: unknown): ProxyType | null {
+  if (!Array.isArray(protocols)) return null;
+  if (protocols.includes("socks5")) return "socks5";
+  if (protocols.includes("http")) return "http";
+  return null;
+}
+
 /**
  * Test a single proxy by making a request through it.
  */
@@ -290,14 +386,15 @@ async function testProxy(proxyUrl: string, type: string, source: string): Promis
     const res = await fetch(HEALTH_CHECK_URL, {
       proxy: proxyUrl,
       signal: AbortSignal.timeout(TEST_TIMEOUT),
-    } as any);
+    } satisfies FetchInitWithProxy);
 
     if (res.ok) {
       pingMs = Math.round(performance.now() - start);
       alive = true;
     }
-  } catch {
+  } catch (err) {
     // Connection failed or timed out
+    void err;
   }
 
   return {

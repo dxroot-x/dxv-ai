@@ -13,6 +13,19 @@ import { BatchAddSection } from "./_components/BatchAddSection";
 import { FilterUnconnectedSection } from "./_components/FilterUnconnectedSection";
 import { BatchLogsSection } from "./_components/BatchLogsSection";
 
+interface ProviderCreditSummary {
+  total: number;
+  used: number;
+  remaining: number;
+  count: number;
+  active: number;
+  exhausted: number;
+}
+
+interface AccountStatsResponse extends AccountStats {
+  byProvider?: Record<string, ProviderCreditSummary>;
+}
+
 export default function AccountsPage() {
   const {
     connections,
@@ -31,6 +44,7 @@ export default function AccountsPage() {
     exportData,
     importData,
     remove,
+    removeByProvider,
   } = useConnectionsStore();
 
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -38,13 +52,13 @@ export default function AccountsPage() {
   const [searchInput, setSearchInput] = useState("");
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stats, setStats] = useState<AccountStats | null>(null);
-  const [creditByProvider, setCreditByProvider] = useState<Record<string, { total: number; used: number; remaining: number; count: number; active: number; exhausted: number }>>({});
+  const [creditByProvider, setCreditByProvider] = useState<Record<string, ProviderCreditSummary>>({});
 
   // Fetch connections + stats on mount
   useEffect(() => {
     fetch();
     import("@/lib/api").then(({ apiFetch }) =>
-      apiFetch<AccountStats & { byProvider?: Record<string, any> }>("/api/connections/credit-summary").then((data) => {
+      apiFetch<AccountStatsResponse>("/api/connections/credit-summary").then((data) => {
         setStats(data);
         if (data.byProvider) setCreditByProvider(data.byProvider);
       }).catch(() => { }),
@@ -54,7 +68,7 @@ export default function AccountsPage() {
   // Refresh stats after credit check or remove actions
   const refreshStats = useCallback(() => {
     import("@/lib/api").then(({ apiFetch }) =>
-      apiFetch<AccountStats & { byProvider?: Record<string, any> }>("/api/connections/credit-summary").then((data) => {
+      apiFetch<AccountStatsResponse>("/api/connections/credit-summary").then((data) => {
         setStats(data);
         if (data.byProvider) setCreditByProvider(data.byProvider);
       }).catch(() => { }),
@@ -216,6 +230,7 @@ export default function AccountsPage() {
         onRemoveExpired={removeExpired}
         onRemoveBanned={removeBanned}
         onRemoveExhausted={removeExhausted}
+        onRemoveProvider={removeByProvider}
         onExport={onExport}
         onImport={onImport}
         onRefresh={() => fetch()}

@@ -77,6 +77,8 @@ Separate Next.js 16 app (React 19, Tailwind v4, shadcn/ui base-nova style, zusta
 
 **Next.js 16 warning**: This uses Next.js 16 which has breaking changes from training data. Read `node_modules/next/dist/docs/` before modifying dashboard code.
 
+**Danger actions**: Never use native browser alerts/confirms (`alert`, `confirm`, `prompt`) for destructive or irreversible dashboard actions. Always use the existing project modal/dialog pattern (`@/components/ui/dialog`, e.g. the account row delete confirmation) for delete, bulk delete, reset, revoke, disable-all, import overwrite, or any other high-risk action.
+
 ## Build & Release
 
 - CI: `.github/workflows/release.yml` — triggered by `v*` tags or manual dispatch

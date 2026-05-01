@@ -6,6 +6,11 @@ export interface ProxySource {
   name: string;
   type: "http" | "socks4" | "socks5";
   url: string;
+  format?: "text" | "geonode";
+}
+
+export interface ScrapeOptions {
+  geonodeCountry?: string;
 }
 
 export interface ScrapedProxy {
@@ -39,7 +44,7 @@ export interface ScraperState {
   error: string | null;
   fetchSources: () => Promise<void>;
   fetchStatus: () => Promise<void>;
-  startScrape: (sourceIds?: string[], concurrency?: number) => Promise<boolean>;
+  startScrape: (sourceIds?: string[], concurrency?: number, options?: ScrapeOptions) => Promise<boolean>;
   cancelScrape: () => Promise<void>;
   integrate: (proxyUrls?: string[]) => Promise<{ added: number; duplicates: number } | null>;
 }
@@ -64,12 +69,12 @@ export const useScraperStore = create<ScraperState>()((set) => ({
     } catch {}
   },
 
-  startScrape: async (sourceIds, concurrency) => {
+  startScrape: async (sourceIds, concurrency, options) => {
     set({ loading: true, error: null });
     try {
       await apiFetch("/api/scraper/start", {
         method: "POST",
-        body: JSON.stringify({ sourceIds, concurrency }),
+        body: JSON.stringify({ sourceIds, concurrency, options }),
       });
       set({ loading: false });
       return true;

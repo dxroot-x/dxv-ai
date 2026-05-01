@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useScraperStore } from "@/stores/scraper";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -8,6 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableHeader,
@@ -20,7 +27,6 @@ import {
   Play,
   Loader2,
   Download,
-  CheckCircle,
   Globe,
   Zap,
   Square,
@@ -28,6 +34,20 @@ import {
 import { toast } from "sonner";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
+
+const GEONODE_COUNTRIES = [
+  { value: "all", label: "All regions" },
+  { value: "SG", label: "Singapore" },
+  { value: "ID", label: "Indonesia" },
+  { value: "US", label: "United States" },
+  { value: "JP", label: "Japan" },
+  { value: "DE", label: "Germany" },
+  { value: "GB", label: "United Kingdom" },
+  { value: "NL", label: "Netherlands" },
+  { value: "FR", label: "France" },
+  { value: "IN", label: "India" },
+  { value: "BR", label: "Brazil" },
+];
 
 export default function ScraperPage() {
   const {
@@ -43,6 +63,7 @@ export default function ScraperPage() {
 
   const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set());
   const [concurrency, setConcurrency] = useState(50);
+  const [geonodeCountry, setGeonodeCountry] = useState("SG");
   const [autoPoll, setAutoPoll] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -51,13 +72,14 @@ export default function ScraperPage() {
     fetchStatus();
   }, [fetchSources, fetchStatus]);
 
-  useEffect(() => {
-    if (sources.length > 0 && selectedSources.size === 0) {
-      setSelectedSources(new Set(sources.map((s) => s.id)));
-    }
-  }, [sources, selectedSources.size]);
+  const selectedSourceIds = useMemo(
+    () => selectedSources.size > 0 ? Array.from(selectedSources) : sources.map((source) => source.id),
+    [selectedSources, sources]
+  );
+  const selectedSourceSet = useMemo(() => new Set(selectedSourceIds), [selectedSourceIds]);
 
   const isRunning = job?.status === "fetching" || job?.status === "testing";
+  const hasGeonodeSelected = selectedSourceSet.has("geonode-http");
 
   useEffect(() => {
     if (isRunning || autoPoll) {
@@ -70,17 +92,19 @@ export default function ScraperPage() {
   }, [isRunning, autoPoll, fetchStatus]);
 
   const toggleSource = (id: string) => {
-    setSelectedSources((prev) => {
-      const next = new Set(prev);
+    setSelectedSources(() => {
+      const next = new Set(selectedSourceIds);
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
   };
 
   const handleStart = async () => {
-    const ids = Array.from(selectedSources);
+    const ids = selectedSourceIds;
     if (ids.length === 0) { toast.error("Select at least one source"); return; }
-    const ok = await startScrape(ids, concurrency);
+    const ok = await startScrape(ids, concurrency, {
+      geonodeCountry: hasGeonodeSelected && geonodeCountry !== "all" ? geonodeCountry : undefined,
+    });
     if (ok) { toast.success("Scrape started"); setAutoPoll(true); }
     else toast.error("Failed to start scrape");
   };
@@ -128,14 +152,14 @@ export default function ScraperPage() {
                   disabled={isRunning}
                   className={cn(
                     "flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-sm transition-colors disabled:opacity-50",
-                    selectedSources.has(source.id)
+                    selectedSourceSet.has(source.id)
                       ? "border-primary bg-primary/5 text-foreground"
                       : "border-border text-muted-foreground hover:border-primary/50"
                   )}
                 >
                   <div className={cn(
                     "size-3 rounded-sm border transition-colors",
-                    selectedSources.has(source.id) ? "bg-primary border-primary" : "border-muted-foreground/30"
+                    selectedSourceSet.has(source.id) ? "bg-primary border-primary" : "border-muted-foreground/30"
                   )} />
                   <span className="flex-1 truncate">{source.name}</span>
                   <Badge variant="outline" className="text-[10px] font-mono">{source.type}</Badge>
@@ -144,6 +168,22 @@ export default function ScraperPage() {
             </div>
 
             <div className="flex flex-wrap items-end gap-4">
+              {hasGeonodeSelected && (
+                <div className="flex flex-col gap-1">
+                  <Label className="text-xs text-muted-foreground">Geonode Region</Label>
+                  <Select value={geonodeCountry} onValueChange={(value: string | null) => setGeonodeCountry(value ?? "all")}>
+                    <SelectTrigger className="h-8 w-44 rounded-sm">
+                      <SelectValue placeholder="All regions" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {GEONODE_COUNTRIES.map((country) => (
+                        <SelectItem key={country.value} value={country.value}>{country.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
               <div className="flex flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Concurrency</Label>
                 <input

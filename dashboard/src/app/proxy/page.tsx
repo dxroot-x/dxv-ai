@@ -18,6 +18,16 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   Table,
   TableHeader,
   TableHead,
@@ -291,18 +301,44 @@ export default function ProxyPage() {
                   Remove Dead
                 </Button>
 
-                <Button
-                  variant="destructive"
-                  onClick={async () => {
-                    const removed = await removeAll();
-                    if (removed > 0) toast.success(`Removed all ${removed} proxies`);
-                    else toast("No proxies to remove");
-                  }}
-                  disabled={totalCount === 0}
-                >
-                  <Trash2 />
-                  Delete All
-                </Button>
+                <Dialog>
+                  <DialogTrigger
+                    render={
+                      <Button
+                        variant="destructive"
+                        disabled={totalCount === 0}
+                      />
+                    }
+                  >
+                    <Trash2 />
+                    Delete All
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Delete All Proxies</DialogTitle>
+                      <DialogDescription>
+                        This will permanently remove all {totalCount} proxies from the pool. This action cannot be undone.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                      <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+                      <DialogClose
+                        render={
+                          <Button
+                            variant="destructive"
+                            onClick={async () => {
+                              const removed = await removeAll();
+                              if (removed > 0) toast.success(`Removed all ${removed} proxies`);
+                              else toast("No proxies to remove");
+                            }}
+                          />
+                        }
+                      >
+                        Delete All
+                      </DialogClose>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
 
                 <div className="ml-auto flex items-center gap-4">
                   <div className="flex items-center gap-2">
@@ -496,7 +532,7 @@ export default function ProxyPage() {
                 <Textarea
                   className="min-h-[120px] font-mono text-sm"
                   placeholder={
-                    "http://host:port\nsocks5://user:pass@host:port\n..."
+                    "http://host:port\nsocks5://user:pass@host:port\nuser:pass@host:port\n..."
                   }
                   value={batchText}
                   onChange={(e) => setBatchText(e.target.value)}
@@ -518,6 +554,11 @@ export default function ProxyPage() {
                   <code className="rounded bg-muted px-1 py-0.5">
                     socks5://user:pass@host:port
                   </code>
+                  ,{" "}
+                  <code className="rounded bg-muted px-1 py-0.5">
+                    user:pass@host:port
+                  </code>
+                  {" "}(auto-imports as HTTP)
                 </p>
 
                 <div className="flex items-center gap-4">
@@ -601,6 +642,9 @@ export default function ProxyPage() {
                   </code>
                   <code className="block rounded-md bg-muted px-3 py-1.5 font-mono text-sm">
                     socks5://user:pass@host:port
+                  </code>
+                  <code className="block rounded-md bg-muted px-3 py-1.5 font-mono text-sm">
+                    user:pass@host:port (imports as http://user:pass@host:port)
                   </code>
                 </CardContent>
               </Card>

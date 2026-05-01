@@ -73,6 +73,7 @@ export interface ConnectionsState {
   fetch: (params?: FetchParams) => Promise<void>;
   setFetchParams: (params: FetchParams) => void;
   remove: (id: string) => Promise<void>;
+  removeByProvider: (provider: string) => Promise<number>;
   enable: (id: string) => Promise<void>;
   disable: (id: string) => Promise<void>;
   checkToken: (id: string) => Promise<void>;
@@ -151,6 +152,25 @@ export const useConnectionsStore = create<ConnectionsState>()((set, get) => ({
         error:
           err instanceof Error ? err.message : "Failed to remove connection",
       });
+    }
+  },
+
+  removeByProvider: async (provider) => {
+    try {
+      const { removed } = await apiFetch<{ removed: number }>(
+        `/api/connections/provider/${encodeURIComponent(provider)}`,
+        { method: "DELETE" },
+      );
+      if (removed > 0) {
+        await get().fetch({ provider: undefined, page: 1 });
+      }
+      return removed;
+    } catch (err) {
+      set({
+        error:
+          err instanceof Error ? err.message : "Failed to remove provider accounts",
+      });
+      return 0;
     }
   },
 

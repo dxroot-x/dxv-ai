@@ -159,26 +159,23 @@ export function getActiveConnections(provider: string): Connection[] {
 }
 
 /**
- * Get the least-used active connection for a provider.
- * Strategy: pick the connection with the lowest usageCount.
- * Ties are broken by lastUsedAt (oldest first), then by createdAt.
+ * Get the sticky active connection for a provider.
+ * Strategy: reuse the most recently used account until it fails.
+ * Picks the connection with the highest lastUsedAt (most recently successful).
+ * Unused accounts (lastUsedAt=null) are only picked when no used accounts remain.
+ * Tiebreaker: oldest createdAt first.
  */
-export function getLeastUsedConnection(provider: string): Connection | null {
+export function getStickyConnection(provider: string): Connection | null {
   const active = getActiveConnections(provider);
   if (active.length === 0) return null;
 
   return active.reduce((best, conn) => {
-    // Lower usage count wins
-    if (conn.usageCount < best.usageCount) return conn;
-    if (conn.usageCount > best.usageCount) return best;
-
-    // Same usage count: prefer the one used least recently
     const connLast = conn.lastUsedAt ?? 0;
     const bestLast = best.lastUsedAt ?? 0;
-    if (connLast < bestLast) return conn;
-    if (connLast > bestLast) return best;
-
-    // Same lastUsedAt: prefer older connection
+    // Prefer most recently used (sticky)
+    if (connLast > bestLast) return conn;
+    if (connLast < bestLast) return best;
+    // Tiebreaker: prefer older connection
     return conn.createdAt < best.createdAt ? conn : best;
   });
 }
@@ -243,6 +240,18 @@ export async function updateConnection(id: string, patch: Partial<Connection>) {
 export async function removeConnection(id: string) {
   db.data.connections = db.data.connections.filter((c) => c.id !== id);
   await db.write();
+}
+
+export async function removeConnectionsByProvider(provider: string): Promise<number> {
+  const before = db.data.connections.length;
+  db.data.connections = db.data.connections.filter((c) => c.provider !== provider);
+  const removed = before - db.data.connections.length;
+
+  if (removed > 0) {
+    await db.write();
+  }
+
+  return removed;
 }
 
 export function listConnections() {

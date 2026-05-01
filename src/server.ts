@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { validateApiKey, getApiKeys, listConnections, removeConnection, setConnectionStatus, exportData, importData, saveConnection, deductCredit, type Connection } from "./auth/store.ts";
+import { validateApiKey, getApiKeys, listConnections, removeConnection, removeConnectionsByProvider, setConnectionStatus, exportData, importData, saveConnection, deductCredit, type Connection } from "./auth/store.ts";
 import { proxyRequest } from "./proxy/handler.ts";
 import { listModels, resolveModel, MODEL_CATALOG } from "./config/models.ts";
 import { log } from "./utils/logger.ts";
@@ -490,6 +490,14 @@ export function createApp() {
       totalBanned,
       byProvider,
     });
+  });
+
+  app.delete("/api/connections/provider/:provider", async (c) => {
+    const provider = c.req.param("provider").trim();
+    if (!provider) return c.json({ error: "Provider is required" }, 400);
+
+    const removed = await removeConnectionsByProvider(provider);
+    return c.json({ ok: true, removed });
   });
 
   app.delete("/api/connections/:id", async (c) => {
@@ -1781,13 +1789,15 @@ export function createApp() {
   app.post("/api/scraper/start", async (c) => {
     let sourceIds: string[] | undefined;
     let concurrency: number | undefined;
+    let geonodeCountry: string | undefined;
     try {
       const body = await c.req.json();
       sourceIds = body?.sourceIds;
       concurrency = body?.concurrency;
+      geonodeCountry = body?.options?.geonodeCountry;
     } catch {}
     try {
-      await startScrape(sourceIds, concurrency);
+      await startScrape(sourceIds, concurrency, { geonodeCountry });
       return c.json({ ok: true });
     } catch (err: any) {
       return c.json({ error: err.message }, 400);

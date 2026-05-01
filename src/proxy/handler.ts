@@ -1,6 +1,6 @@
 import {
   getActiveConnections,
-  getLeastUsedConnection,
+  getStickyConnection,
   incrementUsage,
   recordFailure,
   setConnectionStatus,
@@ -129,7 +129,7 @@ export async function proxyRequest(modelId: string, body: any, stream: boolean):
   // Track start time for latency measurement
   const startTime = Date.now();
 
-  // Least-used selection with failover
+  // Sticky selection with failover — reuse one account until it fails
   const triedIds = new Set<string>();
   let lastError = "";
 
@@ -396,7 +396,11 @@ export async function proxyRequest(modelId: string, body: any, stream: boolean):
 }
 
 /**
- * Pick the least-used connection that hasn't been tried yet.
+ * Pick the sticky connection — reuse the most recently used account until it fails.
+ * Strategy: prefer the connection with the highest lastUsedAt (most recently successful).
+ * This keeps one account active continuously until exhausted/error, avoiding detection
+ * on dormant accounts. Failover naturally happens via triedIds when the sticky account fails.
+ * New/unused accounts (lastUsedAt=null) are only picked when all used accounts have failed.
  */
 function pickConnection(providerId: string, triedIds: Set<string>): Connection | null {
   const active = getActiveConnections(providerId).filter(
@@ -405,12 +409,12 @@ function pickConnection(providerId: string, triedIds: Set<string>): Connection |
   if (active.length === 0) return null;
 
   return active.reduce((best, conn) => {
-    if (conn.usageCount < best.usageCount) return conn;
-    if (conn.usageCount > best.usageCount) return best;
     const connLast = conn.lastUsedAt ?? 0;
     const bestLast = best.lastUsedAt ?? 0;
-    if (connLast < bestLast) return conn;
-    if (connLast > bestLast) return best;
+    // Prefer most recently used (sticky)
+    if (connLast > bestLast) return conn;
+    if (connLast < bestLast) return best;
+    // Tiebreaker: prefer older account (first created gets used first)
     return conn.createdAt < best.createdAt ? conn : best;
   });
 }

@@ -32,6 +32,7 @@ const defaultData: ProxyDbSchema = { proxies: [] };
 const db = await JSONFilePreset<ProxyDbSchema>(join(DATA_DIR, "proxies.json"), defaultData);
 
 const PROXY_URL_RE = /^(http|https|socks4|socks5):\/\/.+/;
+const PROXY_AUTH_HOST_PORT_RE = /^[^\s:@]+:[^\s@]+@[^\s:@]+:\d{1,5}$/;
 const HEALTH_CHECK_URL = "http://httpbin.org/ip";
 const HEALTH_CHECK_TIMEOUT = 10_000;
 const MAX_FAIL_COUNT = 3;
@@ -42,6 +43,13 @@ const MAX_FAIL_COUNT = 3;
 
 function isValidProxyUrl(url: string): boolean {
   return PROXY_URL_RE.test(url);
+}
+
+function normalizeProxyUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (isValidProxyUrl(trimmed)) return trimmed;
+  if (PROXY_AUTH_HOST_PORT_RE.test(trimmed)) return `http://${trimmed}`;
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -55,19 +63,19 @@ export function getProxies(): ProxyEntry[] {
 
 /** Add a single proxy, returns the entry. */
 export async function addProxy(url: string, label?: string): Promise<ProxyEntry> {
-  const trimmed = url.trim();
-  if (!isValidProxyUrl(trimmed)) {
-    throw new Error(`Invalid proxy URL: ${trimmed}`);
+  const normalized = normalizeProxyUrl(url);
+  if (!normalized) {
+    throw new Error(`Invalid proxy URL: ${url.trim()}`);
   }
 
-  const duplicate = db.data.proxies.find((p) => p.url === trimmed);
+  const duplicate = db.data.proxies.find((p) => p.url === normalized);
   if (duplicate) {
     return duplicate;
   }
 
   const entry: ProxyEntry = {
     id: crypto.randomUUID(),
-    url: trimmed,
+    url: normalized,
     status: "active",
     pingMs: null,
     lastChecked: null,
@@ -92,12 +100,13 @@ export async function batchAddProxies(text: string): Promise<{ added: number; du
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
 
-    if (!isValidProxyUrl(line)) {
+    const normalized = normalizeProxyUrl(line);
+    if (!normalized) {
       invalid++;
       continue;
     }
 
-    const exists = db.data.proxies.some((p) => p.url === line);
+    const exists = db.data.proxies.some((p) => p.url === normalized);
     if (exists) {
       duplicates++;
       continue;
@@ -105,7 +114,7 @@ export async function batchAddProxies(text: string): Promise<{ added: number; du
 
     db.data.proxies.push({
       id: crypto.randomUUID(),
-      url: line,
+      url: normalized,
       status: "active",
       pingMs: null,
       lastChecked: null,

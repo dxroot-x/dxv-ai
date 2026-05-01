@@ -59,6 +59,7 @@ interface ConnectionsTableProps {
   onRemoveExpired: () => Promise<number>;
   onRemoveBanned: () => Promise<number>;
   onRemoveExhausted: () => Promise<number>;
+  onRemoveProvider: (provider: string) => Promise<number>;
   onExport: () => void;
   onImport: (data: unknown) => void;
   onRefresh: () => void;
@@ -86,6 +87,7 @@ export function ConnectionsTable({
   onRemoveExpired,
   onRemoveBanned,
   onRemoveExhausted,
+  onRemoveProvider,
   onExport,
   onImport,
   onRefresh,
@@ -107,6 +109,7 @@ export function ConnectionsTable({
             onRemoveExpired={onRemoveExpired}
             onRemoveBanned={onRemoveBanned}
             onRemoveExhausted={onRemoveExhausted}
+            onRemoveProvider={onRemoveProvider}
             onExport={onExport}
             onImport={onImport}
             onRefresh={onRefresh}
