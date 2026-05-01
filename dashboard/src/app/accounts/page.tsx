@@ -20,6 +20,8 @@ interface ProviderCreditSummary {
   count: number;
   active: number;
   exhausted: number;
+  expired: number;
+  banned: number;
 }
 
 interface AccountStatsResponse extends AccountStats {
@@ -168,17 +170,18 @@ export default function AccountsPage() {
     toast.success("Credits updated");
   }, [checkAllCredits, refreshStats]);
 
-  const onExport = useCallback(async () => {
-    const data = await exportData();
+  const onExport = useCallback(async (provider?: string) => {
+    const data = await exportData(provider);
     if (!data) { toast.error("Export failed"); return; }
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `hexos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const suffix = provider ? `-${provider}` : "";
+    a.download = `hexos-backup${suffix}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Exported successfully");
+    toast.success(provider ? `Exported ${provider} accounts` : "Exported all accounts");
   }, [exportData]);
 
   const onImport = useCallback(async (data: unknown) => {

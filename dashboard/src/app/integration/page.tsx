@@ -23,21 +23,21 @@ import {
 } from "@/components/ui/select";
 import { CodeTabs } from "@/components/animate-ui/components/animate/code-tabs";
 import {
-  Terminal,
-  Code,
-  Cpu,
-  MousePointer,
   Compass,
-  AppWindow,
   Plug,
   Copy,
   FileCode,
   Loader2,
   SquareTerminal,
-  Cat,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
+import {
+  ClaudeCode as ClaudeIcon,
+  OpenCode as OpenCodeIcon,
+  OpenClaw as OpenClawIcon,
+  Cline as ClineIcon,
+  HermesAgent as HermesIcon,
+} from "@lobehub/icons";
 import { toast } from "sonner";
 import yaml from "js-yaml";
 import { Checkbox, CheckboxIndicator } from "@/components/animate-ui/primitives/base/checkbox";
@@ -48,20 +48,30 @@ import { cn, copyText } from "@/lib/utils";
 /*  Icon / color mapping                                               */
 /* ------------------------------------------------------------------ */
 
-const iconMap: Record<string, LucideIcon> = {
-  terminal: Terminal, code: Code, cpu: Cpu,
-  "mouse-pointer": MousePointer, compass: Compass,
-  "app-window": AppWindow, "square-terminal": SquareTerminal,
-  cat: Cat, zap: Zap,
+/* Lobehub brand icons keyed by integration id */
+const lobeIconMap: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
+  claude: ClaudeIcon,
+  opencode: OpenCodeIcon,
+  openclaw: OpenClawIcon,
+  cline: ClineIcon,
+  hermes: HermesIcon,
 };
-function getIcon(name: string): LucideIcon { return iconMap[name] ?? Plug; }
+
+/* Lucide fallback icons keyed by icon field value (pi, zed, etc.) */
+const lucideIconMap: Record<string, LucideIcon> = {
+  compass: Compass,
+  "square-terminal": SquareTerminal,
+};
+function getLucideIcon(name: string): LucideIcon { return lucideIconMap[name] ?? Plug; }
 
 const iconColors: Record<string, string> = {
-  claude: "bg-orange-500/15 text-orange-500",
-  opencode: "bg-blue-500/15 text-blue-500",
-  openclaw: "bg-purple-500/15 text-purple-500",
-  cline: "bg-emerald-500/15 text-emerald-500",
-  hermes: "bg-cyan-500/15 text-cyan-500",
+  claude: "bg-orange-500/15 text-amber-600",
+  opencode: "bg-black text-white",
+  openclaw: "bg-purple-500/15 text-red-500",
+  cline: "bg-emerald-500/15 text-white",
+  hermes: "bg-cyan-500/15 text-white",
+  pi: "bg-rose-500/15 text-white",
+  zed: "bg-yellow-500/15 text-white",
 };
 
 function copyToClipboard(text: string, label = "Copied") {
@@ -185,7 +195,9 @@ function useModelMap(slots?: ModelSlot[]) {
 function IntegrationCard({ integration, index }: { integration: Integration; index: number }) {
   const { bind, bindingId } = useIntegrationsStore();
   const { models } = useModelsStore();
-  const Icon = getIcon(integration.icon);
+  const LobeIcon = lobeIconMap[integration.id];
+  // eslint-disable-next-line react-hooks/static-components -- icon lookup, not component creation
+  const FallbackIcon = LobeIcon ? null : getLucideIcon(integration.icon);
   const isBusy = bindingId === integration.id;
   const { map, setSlot } = useModelMap(integration.modelSlots);
   const [selectedModels, setSelectedModels] = useState<Set<string>>(() => new Set(models.map((m) => m.id)));
@@ -223,7 +235,7 @@ function IntegrationCard({ integration, index }: { integration: Integration; ind
       <Card className="flex flex-col h-full">
         <CardHeader className="flex flex-row items-start gap-3">
           <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", iconColors[integration.id] ?? "bg-muted text-muted-foreground")}>
-            <Icon className="size-4.5" />
+            {LobeIcon ? <LobeIcon size={18} /> : FallbackIcon ? <FallbackIcon className="size-4.5" /> : <Plug className="size-4.5" />}
           </div>
           <div className="flex-1 min-w-0">
             <CardTitle>{integration.name}</CardTitle>

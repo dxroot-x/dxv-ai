@@ -9,7 +9,7 @@ export interface AccountStats {
   totalExhausted: number;
   totalExpired: number;
   totalBanned: number;
-  byProvider?: Record<string, { total: number; used: number; remaining: number; count: number; active: number; exhausted: number }>;
+  byProvider?: Record<string, { total: number; used: number; remaining: number; count: number; active: number; exhausted: number; expired: number; banned: number }>;
 }
 
 export interface AccountRowProps {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,56 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+/* ---- Export Dialog ---- */
+function ExportDialog({ onExport }: { onExport: (provider?: string) => void }) {
+  const [exportProvider, setExportProvider] = useState("all");
+
+  return (
+    <Dialog>
+      <DialogTrigger render={<Button variant="outline" size="sm" />}>
+        <Download className="h-3.5 w-3.5" />
+        Export
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Export Accounts</DialogTitle>
+          <DialogDescription>
+            Choose which provider accounts to export.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="py-4">
+          <Select value={exportProvider} onValueChange={(v) => v && setExportProvider(v)}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Providers</SelectItem>
+              <SelectItem value="codebuddy">CodeBuddy</SelectItem>
+              <SelectItem value="cline">Cline</SelectItem>
+              <SelectItem value="kiro">Kiro</SelectItem>
+              <SelectItem value="qoder">Qoder</SelectItem>
+              <SelectItem value="codex">Codex</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+          <DialogClose
+            render={
+              <Button
+                onClick={() => onExport(exportProvider === "all" ? undefined : exportProvider)}
+              />
+            }
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 interface ConnectionsToolbarProps {
   total: number;
   checkingCredits: boolean;
@@ -39,7 +89,7 @@ interface ConnectionsToolbarProps {
   onRemoveBanned: () => Promise<number>;
   onRemoveExhausted: () => Promise<number>;
   onRemoveProvider: (provider: string) => Promise<number>;
-  onExport: () => void;
+  onExport: (provider?: string) => void;
   onImport: (data: unknown) => void;
   onRefresh: () => void;
   loading: boolean;
@@ -181,14 +231,7 @@ export function ConnectionsToolbar({
               </DialogFooter>
             </DialogContent>
           </Dialog>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onExport}
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export
-          </Button>
+          <ExportDialog onExport={onExport} />
           <Button
             variant="outline"
             size="sm"

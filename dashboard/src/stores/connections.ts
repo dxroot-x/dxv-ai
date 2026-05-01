@@ -81,7 +81,7 @@ export interface ConnectionsState {
   removeExhausted: () => Promise<number>;
   removeExpired: () => Promise<number>;
   removeBanned: () => Promise<number>;
-  exportData: () => Promise<unknown>;
+  exportData: (provider?: string) => Promise<unknown>;
   importData: (data: unknown) => Promise<{ imported: number; skipped: number } | null>;
   batchConnect: (req: BatchConnectRequest) => Promise<string>;
   cancelBatch: (taskId: string) => Promise<void>;
@@ -273,9 +273,10 @@ export const useConnectionsStore = create<ConnectionsState>()((set, get) => ({
     }
   },
 
-  exportData: async () => {
+  exportData: async (provider?: string) => {
     try {
-      return await apiFetch("/api/export");
+      const url = provider ? `/api/export?provider=${encodeURIComponent(provider)}` : "/api/export";
+      return await apiFetch(url);
     } catch {
       return null;
     }

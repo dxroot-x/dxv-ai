@@ -472,7 +472,8 @@ export function createApp() {
         byProvider[p].active++;
       }
 
-      if (credit) {
+      // Only count credits for active/exhausted accounts — banned/expired credits are unusable
+      if (credit && conn.status !== "disabled" && conn.status !== "expired") {
         byProvider[p].total += Number(credit.totalCredits ?? 0);
         byProvider[p].used += Number(credit.usedCredits ?? 0);
         byProvider[p].remaining += Number(credit.remainingCredits ?? 0);
@@ -1059,7 +1060,11 @@ export function createApp() {
 
   // --- Export / Import ---
   app.get("/api/export", (c) => {
+    const provider = c.req.query("provider");
     const data = exportData();
+    if (provider) {
+      data.connections = data.connections.filter((conn) => (conn.provider || "codebuddy") === provider);
+    }
     return c.json(data);
   });
 

@@ -70,6 +70,13 @@ function resolveHome(p: string): string {
   return p.startsWith("~") ? join(homedir(), p.slice(1)) : p;
 }
 
+/** Return the Zed settings.json path for the current platform. */
+function getZedSettingsPath(): string {
+  if (process.platform === "darwin") return "~/.zed/settings.json";
+  if (process.platform === "win32") return join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "Zed", "settings.json");
+  return "~/.config/zed/settings.json"; // Linux
+}
+
 function getToolDefs(apiKey: string): ToolDef[] {
   return [
     {
@@ -140,7 +147,33 @@ function getToolDefs(apiKey: string): ToolDef[] {
       cliName: "hermes",
       showModelCheckboxes: true,
       modelSlots: [
-        { key: "model", label: "Default Model", default: "cb/claude-opus-4.6" },
+        { key: "model", label: "Default Model", default: "cb/opus-4.6" },
+      ],
+    },
+    {
+      id: "pi",
+      name: "Pi",
+      description: "Badlogic's AI coding agent",
+      icon: "compass",
+      configType: "custom",
+      configPath: "~/.pi/agent/models.json",
+      cliName: "pi",
+      showModelCheckboxes: true,
+      modelSlots: [
+        { key: "model", label: "Default Model", default: "cb/opus-4.6" },
+      ],
+    },
+    {
+      id: "zed",
+      name: "Zed",
+      description: "High-performance code editor with AI assistant (set HEXOS_API_KEY env var)",
+      icon: "square-terminal",
+      configType: "custom",
+      configPath: getZedSettingsPath(),
+      cliName: "zed",
+      showModelCheckboxes: true,
+      modelSlots: [
+        { key: "model", label: "Default Model", default: "cb/opus-4.6" },
       ],
     },
 
@@ -471,6 +504,138 @@ const handlers: Record<string, ToolHandler> = {
       if (!existing) return {};
       const cleaned = { ...existing };
       delete cleaned.apiBaseUrl;
+      return cleaned;
+    },
+  },
+
+  // ---- Pi ----
+  pi: {
+    buildConfig(apiKey, baseUrl, modelMap) {
+      const defaultModel = modelMap?.model || "cb/opus-4.6";
+
+      // Filter models by checkbox selection
+      const selectedStr = modelMap?.["_selectedModels"];
+      let modelsList: Array<{ id: string; name: string }>;
+      if (selectedStr) {
+        const selected = new Set(selectedStr.split(",").filter(Boolean));
+        modelsList = buildAllModelsList().filter((m) => selected.has(m.id));
+      } else {
+        modelsList = buildAllModelsList();
+      }
+
+      // Build Pi model entries with provider tag in name
+      const piModels = modelsList.map((m) => {
+        const tag = m.id.startsWith("cl/") ? "(Cline)" : m.id.startsWith("kr/") ? "(Kiro)" : m.id.startsWith("qd/") ? "(Qoder)" : m.id.startsWith("cx/") ? "(Codex)" : "(CodeBuddy)";
+        const name = m.name.includes(tag) ? m.name : `${m.name} ${tag}`;
+        const entry = MODEL_CATALOG[m.id];
+        const piModel: Record<string, any> = { id: m.id, name };
+        if (entry?.info.contextWindow) piModel.contextWindow = entry.info.contextWindow;
+        return piModel;
+      });
+
+      return {
+        providers: {
+          hexos: {
+            baseUrl: `${baseUrl}/v1`,
+            api: "openai-completions",
+            apiKey,
+            compat: {
+              supportsDeveloperRole: false,
+              supportsReasoningEffort: false,
+            },
+            models: piModels,
+          },
+        },
+      };
+    },
+    isBound(config) {
+      return !!getNestedValue(config, "providers.hexos");
+    },
+    merge(existing, fragment) {
+      const merged = deepMerge(existing ?? {}, fragment);
+      // Ensure hexos provider is fully replaced (not partially merged with stale models)
+      if (fragment.providers?.hexos) {
+        if (!merged.providers || typeof merged.providers !== "object") merged.providers = {};
+        merged.providers.hexos = fragment.providers.hexos;
+      }
+      return merged;
+    },
+    clean(existing) {
+      if (!existing) return {};
+      const cleaned = { ...existing };
+      if (cleaned.providers && typeof cleaned.providers === "object") {
+        const providers = { ...cleaned.providers };
+        delete providers.hexos;
+        cleaned.providers = providers;
+        if (Object.keys(providers).length === 0) delete cleaned.providers;
+      }
+      return cleaned;
+    },
+  },
+
+  // ---- Zed ----
+  zed: {
+    buildConfig(apiKey, baseUrl, modelMap) {
+      // Filter models by checkbox selection
+      const selectedStr = modelMap?.["_selectedModels"];
+      let modelsList: Array<{ id: string; name: string }>;
+      if (selectedStr) {
+        const selected = new Set(selectedStr.split(",").filter(Boolean));
+        modelsList = buildAllModelsList().filter((m) => selected.has(m.id));
+      } else {
+        modelsList = buildAllModelsList();
+      }
+
+      // Build Zed available_models entries
+      const availableModels = modelsList.map((m) => {
+        const tag = m.id.startsWith("cl/") ? "(Cline)" : m.id.startsWith("kr/") ? "(Kiro)" : m.id.startsWith("qd/") ? "(Qoder)" : m.id.startsWith("cx/") ? "(Codex)" : "(CodeBuddy)";
+        const displayName = m.name.includes(tag) ? m.name : `${m.name} ${tag}`;
+        const entry = MODEL_CATALOG[m.id];
+        const model: Record<string, any> = {
+          name: m.id,
+          display_name: displayName,
+          max_tokens: entry?.info.contextWindow ?? 128000,
+        };
+        return model;
+      });
+
+      return {
+        language_models: {
+          openai_compatible: {
+            Hexos: {
+              api_url: `${baseUrl}/v1`,
+              available_models: availableModels,
+            },
+          },
+        },
+      };
+    },
+    isBound(config) {
+      return !!getNestedValue(config, "language_models.openai_compatible.Hexos");
+    },
+    merge(existing, fragment) {
+      // Deep merge but fully replace the Hexos provider entry
+      const merged = deepMerge(existing ?? {}, fragment);
+      if (fragment.language_models?.openai_compatible?.Hexos) {
+        if (!merged.language_models) merged.language_models = {};
+        if (!merged.language_models.openai_compatible) merged.language_models.openai_compatible = {};
+        merged.language_models.openai_compatible.Hexos = fragment.language_models.openai_compatible.Hexos;
+      }
+      return merged;
+    },
+    clean(existing) {
+      if (!existing) return {};
+      let cleaned = deepRemove(existing, ["language_models", "openai_compatible", "Hexos"]);
+      // If openai_compatible is now empty, remove it
+      const compat = getNestedValue(cleaned, "language_models.openai_compatible");
+      if (compat && typeof compat === "object" && Object.keys(compat).length === 0) {
+        cleaned = deepRemove(cleaned, ["language_models", "openai_compatible"]);
+      }
+      // If language_models is now empty, remove it
+      const lm = getNestedValue(cleaned, "language_models");
+      if (lm && typeof lm === "object" && Object.keys(lm).length === 0) {
+        cleaned = deepRemove(cleaned, ["language_models"]);
+      }
       return cleaned;
     },
   },

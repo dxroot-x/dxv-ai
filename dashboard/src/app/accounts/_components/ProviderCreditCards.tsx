@@ -9,27 +9,28 @@ import { cn } from "@/lib/utils";
 export function ProviderCreditCards({
   creditByProvider,
 }: {
-  creditByProvider: Record<string, { total: number; used: number; remaining: number; count: number; active: number; exhausted: number }>;
+  creditByProvider: Record<string, { total: number; used: number; remaining: number; count: number; active: number; exhausted: number; expired: number; banned: number }>;
 }) {
+  const empty = { total: 0, used: 0, remaining: 0, count: 0, active: 0, exhausted: 0, expired: 0, banned: 0 };
   const items = [
     {
       key: "cb",
       label: "Code Buddy",
-      data: creditByProvider["codebuddy"] ?? creditByProvider["Service"] ?? { total: 0, used: 0, remaining: 0, count: 0, active: 0, exhausted: 0 },
+      data: creditByProvider["codebuddy"] ?? empty,
       iconBg: "bg-amber-500/10 text-amber-500",
       barColor: "bg-primary",
     },
     {
       key: "cl",
       label: "Cline",
-      data: creditByProvider["cline"] ?? { total: 0, used: 0, remaining: 0, count: 0, active: 0, exhausted: 0 },
+      data: creditByProvider["cline"] ?? empty,
       iconBg: "bg-violet-500/10 text-violet-500",
       barColor: "bg-violet-500",
     },
     {
       key: "kr",
       label: "Kiro",
-      data: creditByProvider["kiro"] ?? { total: 0, used: 0, remaining: 0, count: 0, active: 0, exhausted: 0 },
+      data: creditByProvider["kiro"] ?? empty,
       iconBg: "bg-sky-500/10 text-sky-500",
       barColor: "bg-sky-500",
     },
@@ -64,9 +65,14 @@ export function ProviderCreditCards({
                 </div>
                 <div className="flex items-center justify-between mt-0.5">
                   <span className="text-[10px] text-muted-foreground">{p.data.remaining >= 1000 ? `${(p.data.remaining / 1000).toFixed(1)}K` : p.data.remaining.toFixed(1)} remaining</span>
-                  {p.data.exhausted > 0 && (
-                    <span className="text-[10px] text-high-impact">{p.data.exhausted} exhausted</span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {p.data.banned > 0 && (
+                      <span className="text-[10px] text-destructive">{p.data.banned} banned</span>
+                    )}
+                    {p.data.exhausted > 0 && (
+                      <span className="text-[10px] text-high-impact">{p.data.exhausted} exhausted</span>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>

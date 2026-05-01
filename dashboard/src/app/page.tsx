@@ -466,8 +466,8 @@ export default function DashboardPage() {
 
               {/* Right: Strip bar + rate */}
               <div className="hidden sm:flex items-center gap-2.5">
-                <div className="flex items-end gap-[2px]">
-                  {Array.from({ length: 25 }).map((_, i) => (
+                <div className="flex items-end gap-[6px]">
+                  {Array.from({ length: 7 }).map((_, i) => (
                     <motion.div
                       key={i}
                       className="w-[4px] rounded-[1px] bg-emerald-500"

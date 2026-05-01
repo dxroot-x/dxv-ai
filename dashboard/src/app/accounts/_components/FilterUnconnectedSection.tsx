@@ -209,7 +209,7 @@ export function FilterUnconnectedSection() {
             <div className="rounded-md border border-border overflow-hidden">
               <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border">
                 <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
-                  Unconnected to {provider === "codebuddy" ? "Service" : provider === "cline" ? "Cline" : provider === "kiro" ? "Kiro" : provider === "qoder" ? "Qoder" : "Codex"} ({parsed.missing.length})
+                  Unconnected to {provider === "codebuddy" ? "CodeBuddy" : provider === "cline" ? "Cline" : provider === "kiro" ? "Kiro" : provider === "qoder" ? "Qoder" : "Codex"} ({parsed.missing.length})
                 </span>
               </div>
               <div className="max-h-[200px] overflow-y-auto">

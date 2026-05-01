@@ -60,7 +60,7 @@ interface ConnectionsTableProps {
   onRemoveBanned: () => Promise<number>;
   onRemoveExhausted: () => Promise<number>;
   onRemoveProvider: (provider: string) => Promise<number>;
-  onExport: () => void;
+  onExport: (provider?: string) => void;
   onImport: (data: unknown) => void;
   onRefresh: () => void;
   refreshStats: () => void;
