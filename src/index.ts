@@ -29,6 +29,9 @@ program
   .description("Start the proxy server")
   .option("-p, --port <port>", "Port to listen on", "7470")
   .option("--host <host>", "Host to bind", "127.0.0.1")
+  .option("--tunnel", "Start a Cloudflare Quick Tunnel for public HTTPS access")
+  .option("--tunnel-hostname <hostname>", "Use a named tunnel with custom domain")
+  .option("--tunnel-name <name>", "Named tunnel name (default: hexos)", "hexos")
   .action(async (opts) => {
     const app = createApp();
     const port = parseInt(opts.port);
@@ -56,6 +59,28 @@ program
       hostname: opts.host,
       idleTimeout: 120, // seconds — prevent timeout on large responses
     });
+
+    // Start Cloudflare Tunnel if requested
+    if (opts.tunnel || opts.tunnelHostname) {
+      const { startQuickTunnel, startNamedTunnel, isCloudflaredInstalled, getInstallInstructions } = await import("./tunnel/cloudflared.ts");
+      const installed = await isCloudflaredInstalled();
+      if (!installed) {
+        log.error("cloudflared is not installed. Tunnel will not start.");
+        log.info(getInstallInstructions());
+      } else {
+        let state;
+        if (opts.tunnelHostname) {
+          state = await startNamedTunnel(port, opts.tunnelHostname, opts.tunnelName);
+        } else {
+          state = await startQuickTunnel(port);
+        }
+        if (state.status === "running" && state.url) {
+          log.ok(`Public URL: ${chalk.cyan(state.url)}`);
+        } else if (state.status === "error") {
+          log.error(`Tunnel failed: ${state.error}`);
+        }
+      }
+    }
   });
 
 // Auth commands
@@ -442,6 +467,132 @@ key
     }
     console.log(chalk.bold("\nAPI Keys:"));
     for (const k of keys) console.log(`  ${chalk.cyan(k)}`);
+  });
+
+// Tunnel commands
+const tunnel = program.command("tunnel").description("Manage Cloudflare Tunnel for public HTTPS access");
+
+tunnel
+  .command("start")
+  .description("Start a Cloudflare Quick Tunnel (random *.trycloudflare.com URL)")
+  .option("-p, --port <port>", "Local port to tunnel", "7470")
+  .action(async (opts) => {
+    const { startQuickTunnel, isCloudflaredInstalled, getInstallInstructions } = await import("./tunnel/cloudflared.ts");
+    const installed = await isCloudflaredInstalled();
+    if (!installed) {
+      log.error("cloudflared is not installed.");
+      console.log(chalk.dim(getInstallInstructions()));
+      process.exit(1);
+    }
+    const state = await startQuickTunnel(parseInt(opts.port));
+    if (state.status === "running") {
+      console.log("");
+      console.log(chalk.bold("  Cloudflare Tunnel is running!"));
+      console.log(`  ${chalk.green("Public URL:")} ${chalk.cyan(state.url)}`);
+      console.log(`  ${chalk.dim("Forwarding to:")} http://localhost:${opts.port}`);
+      console.log("");
+      console.log(chalk.dim("  Press Ctrl+C to stop the tunnel"));
+      console.log("");
+      // Keep process alive
+      await new Promise(() => {});
+    } else {
+      log.error(`Failed to start tunnel: ${state.error}`);
+      process.exit(1);
+    }
+  });
+
+tunnel
+  .command("named")
+  .description("Start a named Cloudflare Tunnel with custom domain")
+  .requiredOption("--hostname <hostname>", "Custom domain (e.g. api.example.com)")
+  .option("--name <name>", "Tunnel name", "hexos")
+  .option("-p, --port <port>", "Local port to tunnel", "7470")
+  .action(async (opts) => {
+    const { startNamedTunnel, isCloudflaredInstalled, getInstallInstructions } = await import("./tunnel/cloudflared.ts");
+    const installed = await isCloudflaredInstalled();
+    if (!installed) {
+      log.error("cloudflared is not installed.");
+      console.log(chalk.dim(getInstallInstructions()));
+      process.exit(1);
+    }
+    const state = await startNamedTunnel(parseInt(opts.port), opts.hostname, opts.name);
+    if (state.status === "running") {
+      console.log("");
+      console.log(chalk.bold("  Cloudflare Named Tunnel is running!"));
+      console.log(`  ${chalk.green("Public URL:")} ${chalk.cyan(state.url)}`);
+      console.log(`  ${chalk.dim("Tunnel name:")} ${opts.name}`);
+      console.log(`  ${chalk.dim("Forwarding to:")} http://localhost:${opts.port}`);
+      console.log("");
+      console.log(chalk.dim("  Press Ctrl+C to stop the tunnel"));
+      console.log("");
+      // Keep process alive
+      await new Promise(() => {});
+    } else {
+      log.error(`Failed to start tunnel: ${state.error}`);
+      process.exit(1);
+    }
+  });
+
+tunnel
+  .command("stop")
+  .description("Stop the running Cloudflare Tunnel")
+  .action(async () => {
+    const { stopTunnel } = await import("./tunnel/cloudflared.ts");
+    await stopTunnel();
+  });
+
+tunnel
+  .command("status")
+  .description("Show current tunnel status")
+  .action(async () => {
+    const { getTunnelState, isCloudflaredInstalled, getCloudflaredVersion } = await import("./tunnel/cloudflared.ts");
+    const installed = await isCloudflaredInstalled();
+    const version = installed ? await getCloudflaredVersion() : null;
+    const state = getTunnelState();
+
+    console.log(chalk.bold("\n  Cloudflare Tunnel Status\n"));
+    console.log(`  cloudflared: ${installed ? chalk.green(`installed (${version})`) : chalk.red("not installed")}`);
+    console.log(`  Status:      ${state.status === "running" ? chalk.green(state.status) : state.status === "error" ? chalk.red(state.status) : chalk.yellow(state.status)}`);
+    if (state.url) {
+      console.log(`  Public URL:  ${chalk.cyan(state.url)}`);
+    }
+    if (state.mode) {
+      console.log(`  Mode:        ${state.mode}`);
+    }
+    if (state.startedAt) {
+      const uptime = Math.floor((Date.now() - state.startedAt) / 1000);
+      const hours = Math.floor(uptime / 3600);
+      const mins = Math.floor((uptime % 3600) / 60);
+      const secs = uptime % 60;
+      console.log(`  Uptime:      ${hours}h ${mins}m ${secs}s`);
+    }
+    if (state.error) {
+      console.log(`  Error:       ${chalk.red(state.error)}`);
+    }
+    console.log("");
+  });
+
+tunnel
+  .command("login")
+  .description("Authenticate cloudflared with your Cloudflare account (for named tunnels)")
+  .action(async () => {
+    const { isCloudflaredInstalled, getInstallInstructions } = await import("./tunnel/cloudflared.ts");
+    const installed = await isCloudflaredInstalled();
+    if (!installed) {
+      log.error("cloudflared is not installed.");
+      console.log(chalk.dim(getInstallInstructions()));
+      process.exit(1);
+    }
+    log.info("Opening browser for Cloudflare authentication...");
+    const proc = Bun.spawnSync(["cloudflared", "tunnel", "login"], {
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+    if (proc.exitCode === 0) {
+      log.ok("Successfully authenticated with Cloudflare!");
+    } else {
+      log.error("Authentication failed.");
+      process.exit(1);
+    }
   });
 
 // Service management commands

@@ -13,6 +13,7 @@ import { PROVIDERS } from "./config/providers.ts";
 import { detectTools, bindTool, unbindTool, readToolConfig } from "./integration/tools.ts";
 import { getProxies, addProxy, batchAddProxies, removeProxy, removeDeadProxies, removeAllProxies, checkProxy, checkAllProxies } from "./proxy/pool.ts";
 import { getSources, getScrapeStatus, startScrape, cancelScrape, integrateResults } from "./proxy/scraper.ts";
+import { getTunnelState, startQuickTunnel, startNamedTunnel, stopTunnel, isCloudflaredInstalled, getCloudflaredVersion, getInstallInstructions } from "./tunnel/cloudflared.ts";
 import { getFilterConfig, setFilterEnabled, setProviderOverride, setRuleEnabled, addCustomRule, updateCustomRule, removeCustomRule } from "./config/filters.ts";
 import { join, extname, dirname } from "path";
 import { homedir } from "os";
@@ -71,9 +72,22 @@ export function createApp() {
   const serverStartedAt = Date.now();
   const app = new Hono();
 
-  // CORS for dashboard
+  // CORS for dashboard (local dev + tunnel)
   app.use("/api/*", cors({
-    origin: ["http://localhost:7471", "http://127.0.0.1:7471"],
+    origin: (origin) => {
+      // Allow local dev
+      if (!origin) return "http://localhost:7471";
+      if (origin === "http://localhost:7471" || origin === "http://127.0.0.1:7471") return origin;
+      // Allow Cloudflare Tunnel URLs (trycloudflare.com quick tunnels + any HTTPS origin for named tunnels)
+      if (origin.endsWith(".trycloudflare.com")) return origin;
+      // Allow same-origin requests from the tunnel (dashboard served from same host)
+      // When accessed via tunnel, the browser sends the tunnel URL as origin
+      try {
+        const tunnelState = getTunnelState();
+        if (tunnelState.url && origin === tunnelState.url) return origin;
+      } catch {}
+      return "http://localhost:7471";
+    },
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
   }));
@@ -1824,12 +1838,58 @@ export function createApp() {
     return c.json(result);
   });
 
+  // --- Tunnel management ---
+  app.get("/api/tunnel", async (c) => {
+    const state = getTunnelState();
+    const installed = await isCloudflaredInstalled();
+    const version = installed ? await getCloudflaredVersion() : null;
+    return c.json({
+      ...state,
+      installed,
+      version,
+      installInstructions: !installed ? getInstallInstructions() : undefined,
+    });
+  });
+
+  app.post("/api/tunnel/start", async (c) => {
+    let body: any = {};
+    try { body = await c.req.json(); } catch {}
+
+    const port = body.port || 7470;
+    const mode = body.mode || "quick";
+
+    let state;
+    if (mode === "named") {
+      if (!body.hostname) {
+        return c.json({ error: "hostname is required for named tunnel" }, 400);
+      }
+      state = await startNamedTunnel(port, body.hostname, body.tunnelName || "hexos");
+    } else {
+      state = await startQuickTunnel(port);
+    }
+
+    if (state.status === "error") {
+      return c.json({ error: state.error, state }, 500);
+    }
+    return c.json(state);
+  });
+
+  app.post("/api/tunnel/stop", async (c) => {
+    const state = await stopTunnel();
+    return c.json(state);
+  });
+
   // --- System info ---
-  app.get("/api/system", (c) => {
+  app.get("/api/system", async (c) => {
+    const tunnelState = getTunnelState();
     return c.json({
       version: PKG_VERSION,
       runtime: "bun",
       automationReady: isAutomationReady(),
+      tunnel: {
+        status: tunnelState.status,
+        url: tunnelState.url,
+      },
       providers: Object.values(PROVIDERS).map((p) => ({
         id: p.id,
         name: p.name,
