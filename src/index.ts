@@ -340,6 +340,53 @@ auth
     }
   });
 
+auth
+  .command("set-password")
+  .description("Set dashboard login password (enables auth for public/tunnel access)")
+  .action(async () => {
+    const { setPassword, getAuthStatus } = await import("./auth/dashboard-auth.ts");
+    process.stdout.write("  Enter new dashboard password: ");
+    const reader = Bun.stdin.stream().getReader();
+    const { value } = await reader.read();
+    reader.releaseLock();
+    const password = new TextDecoder().decode(value).trim();
+    if (!password) {
+      log.error("Password cannot be empty");
+      process.exit(1);
+    }
+    if (password.length < 4) {
+      log.error("Password must be at least 4 characters");
+      process.exit(1);
+    }
+    await setPassword(password);
+    log.ok("Dashboard password set. Authentication is now enabled.");
+    log.info("Remote users will need this password to access the dashboard.");
+    log.info("Localhost access is always allowed without password.");
+  });
+
+auth
+  .command("remove-password")
+  .description("Remove dashboard password and disable auth")
+  .action(async () => {
+    const { removePassword } = await import("./auth/dashboard-auth.ts");
+    removePassword();
+    log.ok("Dashboard password removed. Authentication is now disabled.");
+  });
+
+auth
+  .command("auth-status")
+  .description("Show dashboard authentication status")
+  .action(async () => {
+    const { getAuthStatus } = await import("./auth/dashboard-auth.ts");
+    const status = getAuthStatus();
+    console.log(chalk.bold("\n  Dashboard Authentication\n"));
+    console.log(`  Enabled:         ${status.enabled ? chalk.green("yes") : chalk.yellow("no")}`);
+    console.log(`  Password set:    ${status.hasPassword ? chalk.green("yes") : chalk.red("no")}`);
+    console.log(`  Session timeout: ${status.sessionTimeoutHours}h`);
+    console.log(`  Active sessions: ${status.activeSessions}`);
+    console.log("");
+  });
+
 function progressBar(ratio: number, width: number): string {
   const filled = Math.round(ratio * width);
   const empty = width - filled;

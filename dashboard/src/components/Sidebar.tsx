@@ -50,6 +50,7 @@ const navItems = [
   { label: "API Key", icon: Key, href: "/api-key" },
   { label: "Integration", icon: LinkIcon, href: "/integration" },
   { label: "Tunnel", icon: Cloud, href: "/tunnel" },
+  { label: "Security", icon: Shield, href: "/security" },
 ];
 
 const proxySubItems = [

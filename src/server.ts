@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { validateApiKey, getApiKeys, listConnections, removeConnection, removeConnectionsByProvider, setConnectionStatus, exportData, importData, saveConnection, deductCredit, type Connection } from "./auth/store.ts";
+import { isDashboardAuthEnabled, verifyPassword, createSession, validateSession, destroySession, destroyAllSessions, setPassword, setAuthEnabled, setSessionTimeout, getAuthStatus, listSessions, removePassword, isLocalRequest, reloadAuthConfig } from "./auth/dashboard-auth.ts";
 import { proxyRequest } from "./proxy/handler.ts";
 import { listModels, resolveModel, MODEL_CATALOG } from "./config/models.ts";
 import { log } from "./utils/logger.ts";
@@ -65,6 +66,12 @@ const batchConnectTasks = new Map<string, {
 // Cancel flag per task
 const batchCancelFlags = new Map<string, boolean>();
 
+/** Parse a specific cookie value from a Cookie header string */
+function parseCookie(cookieHeader: string, name: string): string | null {
+  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  return match ? match[1] : null;
+}
+
 export function createApp() {
   // Initialize pricing data (loads cache, refreshes in background)
   initPricing().catch((err) => log.warn(`Pricing init: ${err.message}`));
@@ -101,7 +108,7 @@ export function createApp() {
     await next();
   });
 
-  // Auth middleware
+  // Auth middleware for /v1/* (API key based — for AI tools)
   app.use("/v1/*", async (c, next) => {
     const keys = getApiKeys();
     // If no keys configured, allow all (dev mode)
@@ -113,6 +120,90 @@ export function createApp() {
       return c.json({ error: { message: "Invalid API key", type: "auth_error", code: 401 } }, 401);
     }
     return next();
+  });
+
+  // --- Dashboard Auth endpoints (always accessible) ---
+  app.post("/api/auth/login", async (c) => {
+    let body: any = {};
+    try { body = await c.req.json(); } catch {}
+    const password = body?.password;
+    if (!password) {
+      return c.json({ error: "Password is required" }, 400);
+    }
+    const valid = await verifyPassword(password);
+    if (!valid) {
+      return c.json({ error: "Invalid password" }, 401);
+    }
+    const ip = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || "unknown";
+    const ua = c.req.header("user-agent") || "unknown";
+    const sessionId = createSession(ip, ua);
+    // Set session cookie
+    c.header("Set-Cookie", `hexos_session=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${86400 * 30}`);
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/auth/logout", (c) => {
+    const cookie = c.req.header("Cookie") ?? "";
+    const sessionId = parseCookie(cookie, "hexos_session");
+    if (sessionId) destroySession(sessionId);
+    c.header("Set-Cookie", "hexos_session=; Path=/; HttpOnly; Max-Age=0");
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/auth/status", (c) => {
+    const ip = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || c.req.raw?.headers?.get("cf-connecting-ip") || "127.0.0.1";
+    const isLocal = isLocalRequest(ip);
+    const authEnabled = isDashboardAuthEnabled();
+
+    // Check if current request is authenticated
+    let authenticated = false;
+    if (!authEnabled || isLocal) {
+      authenticated = true;
+    } else {
+      const cookie = c.req.header("Cookie") ?? "";
+      const sessionId = parseCookie(cookie, "hexos_session");
+      if (sessionId && validateSession(sessionId)) {
+        authenticated = true;
+      }
+      // Also accept API key in Authorization header
+      const auth = c.req.header("Authorization") ?? "";
+      const key = auth.replace("Bearer ", "").trim();
+      if (key && getApiKeys().includes(key)) {
+        authenticated = true;
+      }
+    }
+
+    return c.json({
+      authenticated,
+      authEnabled,
+      isLocal,
+      ...getAuthStatus(),
+    });
+  });
+
+  // --- Dashboard Auth middleware for /api/* (except auth endpoints) ---
+  app.use("/api/*", async (c, next) => {
+    // Skip auth endpoints themselves
+    if (c.req.path.startsWith("/api/auth/")) return next();
+
+    // If dashboard auth is not enabled, allow all
+    if (!isDashboardAuthEnabled()) return next();
+
+    // Allow localhost requests without auth (backward compatible)
+    const ip = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || c.req.raw?.headers?.get("cf-connecting-ip") || "127.0.0.1";
+    if (isLocalRequest(ip)) return next();
+
+    // Check session cookie
+    const cookie = c.req.header("Cookie") ?? "";
+    const sessionId = parseCookie(cookie, "hexos_session");
+    if (sessionId && validateSession(sessionId)) return next();
+
+    // Check API key in Authorization header (allows programmatic access)
+    const auth = c.req.header("Authorization") ?? "";
+    const key = auth.replace("Bearer ", "").trim();
+    if (key && getApiKeys().includes(key)) return next();
+
+    return c.json({ error: { message: "Authentication required", type: "auth_error", code: 401 } }, 401);
   });
 
   // Models list
@@ -1879,6 +1970,52 @@ export function createApp() {
     return c.json(state);
   });
 
+  // --- Dashboard Auth management ---
+  app.post("/api/auth/set-password", async (c) => {
+    let body: any = {};
+    try { body = await c.req.json(); } catch {}
+    const password = body?.password;
+    if (!password) return c.json({ error: "Password is required" }, 400);
+    try {
+      await setPassword(password);
+      return c.json({ ok: true, message: "Password set and dashboard auth enabled" });
+    } catch (err: any) {
+      return c.json({ error: err.message }, 400);
+    }
+  });
+
+  app.post("/api/auth/remove-password", (c) => {
+    removePassword();
+    return c.json({ ok: true, message: "Password removed and dashboard auth disabled" });
+  });
+
+  app.post("/api/auth/toggle", async (c) => {
+    let body: any = {};
+    try { body = await c.req.json(); } catch {}
+    const enabled = body?.enabled;
+    if (typeof enabled !== "boolean") return c.json({ error: "'enabled' boolean is required" }, 400);
+    setAuthEnabled(enabled);
+    return c.json({ ok: true, enabled });
+  });
+
+  app.post("/api/auth/session-timeout", async (c) => {
+    let body: any = {};
+    try { body = await c.req.json(); } catch {}
+    const hours = body?.hours;
+    if (typeof hours !== "number" || hours < 1) return c.json({ error: "'hours' must be a number >= 1" }, 400);
+    setSessionTimeout(hours);
+    return c.json({ ok: true, hours });
+  });
+
+  app.get("/api/auth/sessions", (c) => {
+    return c.json({ sessions: listSessions() });
+  });
+
+  app.post("/api/auth/sessions/clear", (c) => {
+    destroyAllSessions();
+    return c.json({ ok: true, message: "All sessions cleared" });
+  });
+
   // --- System info ---
   app.get("/api/system", async (c) => {
     const tunnelState = getTunnelState();
@@ -1886,6 +2023,7 @@ export function createApp() {
       version: PKG_VERSION,
       runtime: "bun",
       automationReady: isAutomationReady(),
+      authEnabled: isDashboardAuthEnabled(),
       tunnel: {
         status: tunnelState.status,
         url: tunnelState.url,
@@ -1929,6 +2067,24 @@ export function createApp() {
       // Skip API and proxy routes
       if (urlPath.startsWith("/api/") || urlPath.startsWith("/v1/") || urlPath === "/health") {
         return c.json({ error: { message: "Not found", type: "not_found" } }, 404);
+      }
+
+      // Dashboard auth check for non-local requests
+      // Always allow static assets (JS, CSS, images, fonts) so the login page can render
+      const ext = extname(urlPath);
+      const isStaticAsset = [".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".webp", ".avif"].includes(ext);
+      if (!isStaticAsset && isDashboardAuthEnabled()) {
+        const ip = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || c.req.raw?.headers?.get("cf-connecting-ip") || "127.0.0.1";
+        if (!isLocalRequest(ip)) {
+          const cookie = c.req.header("Cookie") ?? "";
+          const sessionId = parseCookie(cookie, "hexos_session");
+          if (!sessionId || !validateSession(sessionId)) {
+            // Serve the login page instead of the requested page
+            // The login page is part of the dashboard SPA — it checks auth status client-side
+            // We still serve the HTML so the SPA can render the login form
+            // The SPA will detect unauthenticated state via /api/auth/status and show login
+          }
+        }
       }
 
       // Try exact file match first
