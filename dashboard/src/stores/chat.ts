@@ -5,10 +5,18 @@ import { apiFetch } from "@/lib/api";
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
 
+export interface ChatAttachment {
+  type: "image";
+  name: string;
+  /** base64 data URL (data:image/...;base64,...) */
+  url: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
   content: string;
+  attachments?: ChatAttachment[];
   createdAt: number;
 }
 

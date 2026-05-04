@@ -8,8 +8,9 @@ import {
   MessageSquare,
   Trash2,
   PanelLeftClose,
-  PanelLeftOpen,
   MoreHorizontal,
+  LayoutDashboard,
+  ArrowLeft,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -24,7 +25,6 @@ export function ChatSidebar() {
   const {
     sessions,
     activeSessionId,
-    createSession,
     deleteSession,
     setActiveSession,
     clearSessions,
@@ -62,18 +62,21 @@ export function ChatSidebar() {
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between p-2 border-b border-border">
+      <div className={cn(
+        "flex items-center p-2 border-b border-border",
+        collapsed ? "justify-center" : "justify-between"
+      )}>
         {!collapsed && (
-          <Link href="/" className="text-xs text-muted-foreground hover:text-foreground transition-colors px-1">
-            ← Dashboard
+          <Link href="/" className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md hover:bg-muted" title="Back to Dashboard">
+            <ArrowLeft className="size-4" />
           </Link>
         )}
-        <div className="flex items-center gap-1 ml-auto">
+        <div className={cn("flex items-center", collapsed ? "" : "gap-1")}>
           {!collapsed && (
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={() => createSession()}
+              onClick={() => setActiveSession(null)}
               title="New Chat"
             >
               <Plus className="size-4" />
@@ -86,7 +89,7 @@ export function ChatSidebar() {
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {collapsed ? (
-              <PanelLeftOpen className="size-4" />
+              <img src="/icon.png" alt="Hexos" className="size-5" />
             ) : (
               <PanelLeftClose className="size-4" />
             )}
@@ -94,20 +97,40 @@ export function ChatSidebar() {
         </div>
       </div>
 
-      {/* Collapsed state: just new chat button */}
-      {collapsed && (
-        <div className="flex flex-col items-center pt-2 gap-2">
+      {/* Menu items */}
+      {!collapsed ? (
+        <div className="px-2 pt-2 pb-1 space-y-0.5 border-b border-border">
+          <button
+            onClick={() => setActiveSession(null)}
+            className="flex items-center gap-2 w-full px-2 py-1.5 text-sm text-foreground/70 hover:text-foreground hover:bg-muted rounded-md transition-colors"
+          >
+            <Plus className="size-4" />
+            New Chat
+          </button>
+          <Link
+            href="/"
+            className="flex items-center gap-2 w-full px-2 py-1.5 text-sm text-foreground/70 hover:text-foreground hover:bg-muted rounded-md transition-colors"
+          >
+            <LayoutDashboard className="size-4" />
+            Dashboard
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center pt-2 gap-1 border-b border-border pb-2">
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={() => {
-              createSession();
+              setActiveSession(null);
               setCollapsed(false);
             }}
             title="New Chat"
           >
             <Plus className="size-4" />
           </Button>
+          <Link href="/" className="text-muted-foreground hover:text-foreground transition-colors p-1.5 rounded-md hover:bg-muted" title="Dashboard">
+            <LayoutDashboard className="size-4" />
+          </Link>
         </div>
       )}
 

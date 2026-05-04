@@ -230,6 +230,61 @@
   background-color: var(--chat-scrollbar-hover);
 }
 
+/* Streaming cursor — blinking bar */
+.chat-root .streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: var(--primary, currentColor);
+  opacity: 0.7;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  animation: cursor-blink 1s steps(2) infinite;
+}
+
+@keyframes cursor-blink {
+  0% { opacity: 0.7; }
+  50% { opacity: 0; }
+}
+
+/* ================================================================== */
+/*  Shiki syntax highlighting — Purple & Amber VSCode-inspired theme  */
+/*  Dual-theme: uses CSS variables from shiki's defaultColor: false    */
+/* ================================================================== */
+
+/* Light mode: use --shiki-light variables */
+.chat-root .shiki,
+.chat-root .shiki span {
+  color: var(--shiki-light) !important;
+  background-color: transparent !important;
+  font-style: var(--shiki-light-font-style) !important;
+  font-weight: var(--shiki-light-font-weight) !important;
+  text-decoration: var(--shiki-light-text-decoration) !important;
+}
+
+/* Dark mode: use --shiki-dark variables */
+.dark .chat-root .shiki,
+.dark .chat-root .shiki span {
+  color: var(--shiki-dark) !important;
+  background-color: transparent !important;
+  font-style: var(--shiki-dark-font-style) !important;
+  font-weight: var(--shiki-dark-font-weight) !important;
+  text-decoration: var(--shiki-dark-text-decoration) !important;
+}
+
+/* Shiki pre/code reset inside our wrapper */
+.chat-root .shiki-wrapper pre {
+  background: transparent !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.chat-root .shiki-wrapper code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* Animations */
 .chat-root .animate-fade-in {
   animation: chat-fade-in 0.5s ease-out both;

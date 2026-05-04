@@ -452,12 +452,35 @@ export function createApp() {
     }
 
     // Stream response to client
-    return new Response(trackedStream, {
+    // Prepend a padding comment to flush Chrome's ~1KB sniffing buffer immediately.
+    // Without this, Chrome buffers the first chunk(s) before yielding to reader.read().
+    const encoder = new TextEncoder();
+    const padding = encoder.encode(": " + " ".repeat(2048) + "\n\n");
+    const paddedStream = new ReadableStream({
+      async start(controller) {
+        controller.enqueue(padding);
+        const reader = trackedStream.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            controller.enqueue(value);
+          }
+          controller.close();
+        } catch (e) {
+          controller.error(e);
+        }
+      },
+    });
+
+    return new Response(paddedStream, {
       status: upstream.status,
       headers: {
         "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
         "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   });

@@ -66,7 +66,7 @@ export function ModelSelector({ models }: Props) {
   }, {});
 
   const providerLabels: Record<string, string> = {
-    codebuddy: "Service",
+    codebuddy: "Codebuddy",
     cline: "Cline",
     kiro: "Kiro",
     qoder: "Qoder",

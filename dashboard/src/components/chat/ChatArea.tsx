@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-compiler/react-compiler */
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useSyncExternalStore } from "react";
 import { useChatStore } from "@/stores/chat";
 import { useModelsStore } from "@/stores/models";
 import { useKeysStore } from "@/stores/keys";
@@ -15,8 +15,36 @@ import {
   Sun,
   Moon,
   Paperclip,
+  X,
 } from "lucide-react";
+import type { ChatAttachment } from "@/stores/chat";
 import { useThemeStore } from "@/stores/theme";
+
+/* ------------------------------------------------------------------ */
+/*  Streaming content store — bypasses React batching entirely         */
+/*  Uses useSyncExternalStore for tear-free, synchronous reads         */
+/* ------------------------------------------------------------------ */
+
+let _streamContent: string | null = null;
+let _streamMsgId: string | null = null;
+const _listeners = new Set<() => void>();
+
+function _notify() {
+  for (const l of _listeners) l();
+}
+
+function setStreamData(msgId: string | null, content: string | null) {
+  _streamMsgId = msgId;
+  _streamContent = content;
+  _notify();
+}
+
+function getStreamContent() { return _streamContent; }
+function getStreamMsgId() { return _streamMsgId; }
+function subscribeStream(cb: () => void) {
+  _listeners.add(cb);
+  return () => { _listeners.delete(cb); };
+}
 
 /* ------------------------------------------------------------------ */
 /*  Greeting by time of day, random language                           */
@@ -75,12 +103,14 @@ export function ChatArea() {
 
   const [input, setInput] = useState("");
   const [greeting] = useState(() => getGreeting());
-  const [streamingContent, setStreamingContent] = useState<string | null>(null);
-  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const streamingContent = useSyncExternalStore(subscribeStream, getStreamContent, () => null);
+  const streamingMsgId = useSyncExternalStore(subscribeStream, getStreamMsgId, () => null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const fullContentRef = useRef("");
+  const fullContentRef = useRef<string>("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Fetch models, keys, and sessions on mount
   useEffect(() => {
@@ -99,8 +129,21 @@ export function ChatArea() {
   }, [selectedModel, models, setSelectedModel]);
 
   // Auto-scroll to bottom
+  // During streaming: throttle to ~4fps to avoid layout thrashing
+  // After streaming: smooth scroll on new messages
+  const scrollRafRef = useRef<number | null>(null);
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (streamingContent !== null) {
+      // Throttle: only schedule if not already pending
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          messagesEndRef.current?.scrollIntoView({ behavior: "instant" });
+        });
+      }
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [activeMessages, streamingContent]);
 
   // Auto-resize textarea
@@ -118,32 +161,148 @@ export function ChatArea() {
     setIsGenerating(false);
   };
 
+  // File attachment helpers
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  const addFiles = async (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
+
+    const newAttachments: ChatAttachment[] = [];
+    for (const file of imageFiles) {
+      const url = await readFileAsDataUrl(file);
+      newAttachments.push({ type: "image", name: file.name, url });
+    }
+    setAttachments((prev) => [...prev, ...newAttachments]);
+  };
+
+  const removeAttachment = (index: number) => {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleFileSelect = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      addFiles(e.target.files);
+      e.target.value = ""; // Reset so same file can be re-selected
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      addFiles(imageFiles);
+    }
+  };
+
+  /** Generate a short title from the first exchange, fallback to truncated user text */
+  const generateSessionTitle = async (userText: string, assistantText: string, sessionId: string) => {
+    const fallbackTitle = userText.length > 50 ? userText.slice(0, 50) + "…" : userText;
+
+    try {
+      const apiKey = keys[0]?.key;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+
+      const res = await fetch(`${BASE_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: selectedModel,
+          messages: [
+            {
+              role: "system",
+              content: "Generate a very short title (3-6 words, no quotes, no punctuation at end) that summarizes this conversation. Reply with ONLY the title, nothing else.",
+            },
+            { role: "user", content: userText.slice(0, 500) },
+            { role: "assistant", content: assistantText.slice(0, 500) },
+          ],
+          stream: false,
+          max_tokens: 30,
+        }),
+      });
+
+      if (!res.ok) throw new Error("API error");
+
+      const data = await res.json();
+      const generated = data.choices?.[0]?.message?.content?.trim();
+
+      if (generated && generated.length > 0 && generated.length <= 80) {
+        updateSessionTitle(sessionId, generated).catch(() => { });
+      } else {
+        updateSessionTitle(sessionId, fallbackTitle).catch(() => { });
+      }
+    } catch {
+      // Fallback to truncated user message
+      updateSessionTitle(sessionId, fallbackTitle).catch(() => { });
+    }
+  };
+
   const sendMessage = async () => {
     const text = input.trim();
-    if (!text || isGenerating) return;
+    if (!text && attachments.length === 0) return;
+    if (isGenerating) return;
 
     let sessionId = activeSessionId;
     if (!sessionId) {
       sessionId = await createSession();
     }
 
+    // Capture attachments before clearing
+    const currentAttachments = attachments.length > 0 ? [...attachments] : undefined;
+
     // Add user message (fire-and-forget persist)
-    await addMessage(sessionId, { role: "user", content: text });
+    await addMessage(sessionId, { role: "user", content: text || "", attachments: currentAttachments });
     setInput("");
+    setAttachments([]);
 
     // Build API messages from current state + the user message we just added
     const prevMessages = useChatStore.getState().activeMessages;
-    const apiMessages = prevMessages.map((m) => ({ role: m.role, content: m.content }));
+    const apiMessages = prevMessages.map((m) => {
+      // If message has image attachments, use multipart content format
+      if (m.attachments && m.attachments.length > 0) {
+        const parts: Array<{ type: string; text?: string; image_url?: { url: string } }> = [];
+        if (m.content) {
+          parts.push({ type: "text", text: m.content });
+        }
+        for (const att of m.attachments) {
+          if (att.type === "image") {
+            parts.push({ type: "image_url", image_url: { url: att.url } });
+          }
+        }
+        return { role: m.role, content: parts };
+      }
+      return { role: m.role, content: m.content };
+    });
 
     // Add placeholder assistant message (fire-and-forget persist)
     const assistantMsg = await addMessage(sessionId, { role: "assistant", content: "" });
 
-    // Start streaming state with local useState (bypasses Zustand batching)
-    setStreamingMsgId(assistantMsg.id);
-    setStreamingContent("");
+    // Start streaming — use external store for tear-free sync updates
+    setStreamData(assistantMsg.id, "");
     setIsGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    // Render loop flag — accessible from try/catch/finally
+    const streamState = { done: false };
 
     try {
       const apiKey = keys[0]?.key;
@@ -174,11 +333,10 @@ export function ChatArea() {
         } catch {
           errMsg = errText || errMsg;
         }
-        setStreamingContent(`⚠️ ${errMsg}`);
+        setStreamData(assistantMsg.id, `⚠️ ${errMsg}`);
         updateMessageLocal(assistantMsg.id, `⚠️ ${errMsg}`);
-        saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`).catch(() => {});
-        setStreamingContent(null);
-        setStreamingMsgId(null);
+        saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`).catch(() => { });
+        setStreamData(null, null);
         setIsGenerating(false);
         return;
       }
@@ -186,9 +344,8 @@ export function ChatArea() {
       const reader = res.body?.getReader();
       if (!reader) {
         updateMessageLocal(assistantMsg.id, "⚠️ No response body");
-        saveMessage(sessionId!, assistantMsg.id, "⚠️ No response body").catch(() => {});
-        setStreamingContent(null);
-        setStreamingMsgId(null);
+        saveMessage(sessionId!, assistantMsg.id, "⚠️ No response body").catch(() => { });
+        setStreamData(null, null);
         setIsGenerating(false);
         return;
       }
@@ -198,6 +355,20 @@ export function ChatArea() {
       let fullContent = "";
       fullContentRef.current = "";
 
+      // Separate rAF render loop — completely decoupled from read loop
+      // Reads from fullContentRef and flushes to React at display refresh rate
+      // This ensures reading chunks never blocks on React rendering
+      const renderLoop = () => {
+        if (!streamState.done && fullContentRef.current !== _streamContent) {
+          setStreamData(assistantMsg.id, fullContentRef.current);
+        }
+        if (!streamState.done) {
+          requestAnimationFrame(renderLoop);
+        }
+      };
+      requestAnimationFrame(renderLoop);
+
+      // Read loop — runs as fast as chunks arrive, never blocked by rendering
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -224,22 +395,19 @@ export function ChatArea() {
         if (chunkDelta) {
           fullContent += chunkDelta;
           fullContentRef.current = fullContent;
-          setStreamingContent(fullContent);
-          // Yield to browser event loop so React can paint
-          await new Promise((r) => requestAnimationFrame(r));
         }
       }
 
-      // Streaming done — commit to store and persist
+      // Stop render loop, final flush, commit to store
+      streamState.done = true;
       updateMessageLocal(assistantMsg.id, fullContent);
-      setStreamingContent(null);
-      setStreamingMsgId(null);
-      saveMessage(sessionId!, assistantMsg.id, fullContent).catch(() => {});
+      setStreamData(null, null);
+      saveMessage(sessionId!, assistantMsg.id, fullContent).catch(() => { });
 
+      // Generate title for new sessions
       const currentSession = useChatStore.getState().sessions.find((s) => s.id === sessionId);
       if (currentSession?.title === "New Chat" && text.length > 0) {
-        const title = text.length > 50 ? text.slice(0, 50) + "…" : text;
-        updateSessionTitle(sessionId!, title).catch(() => {});
+        generateSessionTitle(text, fullContent, sessionId!);
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
@@ -247,17 +415,17 @@ export function ChatArea() {
         const saved = fullContentRef.current;
         if (saved) {
           updateMessageLocal(assistantMsg.id, saved);
-          saveMessage(sessionId!, assistantMsg.id, saved).catch(() => {});
+          saveMessage(sessionId!, assistantMsg.id, saved).catch(() => { });
         }
       } else {
         const saved = fullContentRef.current;
         const errContent = (saved || "") + "\n\n⚠️ Connection error";
         updateMessageLocal(assistantMsg.id, errContent);
-        saveMessage(sessionId!, assistantMsg.id, errContent).catch(() => {});
+        saveMessage(sessionId!, assistantMsg.id, errContent).catch(() => { });
       }
     } finally {
-      setStreamingContent(null);
-      setStreamingMsgId(null);
+      streamState.done = true;
+      setStreamData(null, null);
       abortRef.current = null;
       setIsGenerating(false);
     }
@@ -277,6 +445,40 @@ export function ChatArea() {
   /* ---------------------------------------------------------------- */
   const inputBox = (
     <div className="chat-input-box">
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={handleFileChange}
+      />
+
+      {/* Attachment preview strip */}
+      {attachments.length > 0 && (
+        <div className="flex gap-2 px-4 pt-3 pb-1 overflow-x-auto">
+          {attachments.map((att, i) => (
+            <div key={i} className="relative group shrink-0">
+              <img
+                src={att.url}
+                alt={att.name}
+                className="size-16 rounded-lg object-cover border border-border"
+              />
+              <button
+                onClick={() => removeAttachment(i)}
+                className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <X className="size-3" />
+              </button>
+              <span className="absolute bottom-0 left-0 right-0 text-[9px] text-center bg-black/50 text-white rounded-b-lg truncate px-1">
+                {att.name}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Textarea area */}
       <div className="flex items-end gap-2 px-4 pt-4 pb-2">
         <textarea
@@ -284,8 +486,9 @@ export function ChatArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Message Hexos..."
-          rows={hasMessages ? 1 : 3}
+          onPaste={handlePaste}
+          placeholder="Takon opo wae tak jawab...."
+          rows={hasMessages ? 1 : 2}
           className="chat-input flex-1 py-1"
           disabled={isGenerating}
         />
@@ -296,8 +499,9 @@ export function ChatArea() {
           <Button
             variant="ghost"
             size="icon-sm"
-            title="Attach file"
+            title="Attach image"
             className="text-muted-foreground hover:text-foreground"
+            onClick={handleFileSelect}
           >
             <Paperclip className="size-4" />
           </Button>
@@ -318,7 +522,7 @@ export function ChatArea() {
               variant="default"
               size="icon-sm"
               onClick={sendMessage}
-              disabled={!input.trim()}
+              disabled={!input.trim() && attachments.length === 0}
               title="Send message"
             >
               <ArrowUp className="size-3.5" />
@@ -332,7 +536,12 @@ export function ChatArea() {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-background">
       {/* Top bar */}
-      <div className="flex items-center justify-end px-4 py-2 border-b border-border">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-border">
+        <h2 className="text-sm font-medium truncate">
+          {activeSession?.title && activeSession.title !== "New Chat"
+            ? activeSession.title
+            : "Hexos Chat"}
+        </h2>
         <div className="flex items-center gap-2">
           {activeSession && hasMessages && (
             <span className="text-xs text-muted-foreground">
