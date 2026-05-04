@@ -43,7 +43,7 @@ export function ChatMessage({ message }: Props) {
         className={cn(
           "relative max-w-[85%] px-3.5 py-2.5 text-sm",
           isUser
-            ? "chat-message-user text-primary-foreground"
+            ? "chat-message-user"
             : "chat-message-assistant"
         )}
       >
