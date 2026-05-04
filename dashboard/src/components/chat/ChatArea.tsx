@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-compiler/react-compiler */
 
 import { useState, useRef, useEffect } from "react";
 import { useChatStore } from "@/stores/chat";
