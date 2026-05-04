@@ -81,7 +81,7 @@ export function createApp() {
   const app = new Hono();
 
   // CORS for dashboard (local dev + tunnel)
-  app.use("/api/*", cors({
+  const corsConfig = cors({
     origin: (origin) => {
       // Allow local dev
       if (!origin) return "http://localhost:7471";
@@ -96,9 +96,11 @@ export function createApp() {
       } catch {}
       return "http://localhost:7471";
     },
-    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
-  }));
+  });
+  app.use("/api/*", corsConfig);
+  app.use("/v1/*", corsConfig);
 
   // Log ALL incoming requests
   app.use("*", async (c, next) => {
