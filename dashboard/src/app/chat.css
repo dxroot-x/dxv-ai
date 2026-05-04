@@ -9,6 +9,9 @@
   --chat-input-bg: oklch(0.19 0.005 49.25);
   --chat-bubble-user: oklch(0.28 0.04 49.25);
   --chat-bubble-assistant: oklch(0.18 0.005 49.25);
+
+  /* Override radius for rounded UI */
+  --radius: 0.625rem;
 }
 
 /* Chat sidebar */
@@ -17,6 +20,7 @@
 }
 
 .chat-root .chat-sidebar-item {
+  border-radius: 0.5rem;
   transition: background-color 150ms ease;
 }
 
