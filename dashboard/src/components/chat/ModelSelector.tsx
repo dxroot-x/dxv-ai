@@ -14,6 +14,7 @@ export function ModelSelector({ models }: Props) {
   const { selectedModel, setSelectedModel } = useChatStore();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [dropUp, setDropUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -27,6 +28,15 @@ export function ModelSelector({ models }: Props) {
     if (open) {
       document.addEventListener("mousedown", handleClick);
       return () => document.removeEventListener("mousedown", handleClick);
+    }
+  }, [open]);
+
+  // Detect if dropdown should open upward
+  useEffect(() => {
+    if (open && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setDropUp(spaceBelow < 350);
     }
   }, [open]);
 
@@ -81,7 +91,13 @@ export function ModelSelector({ models }: Props) {
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 mt-1 z-50 w-[280px] rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+        <div
+          className={cn(
+            "absolute z-50 w-[280px] rounded-lg border border-border bg-popover shadow-lg overflow-hidden",
+            dropUp ? "bottom-full mb-1" : "top-full mt-1",
+            "right-0"
+          )}
+        >
           {/* Search */}
           <div className="p-2 border-b border-border">
             <div className="flex items-center gap-2 px-2 py-1 rounded-md bg-muted/50">
