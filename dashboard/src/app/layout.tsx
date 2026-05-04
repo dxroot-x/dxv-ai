@@ -2,9 +2,6 @@ import type { Metadata } from "next";
 import { Bricolage_Grotesque, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { AppSidebar } from "@/components/Sidebar";
-import { Navbar } from "@/components/Navbar";
-import { SidebarProvider, SidebarInset } from "@/components/animate-ui/components/radix/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthGuard } from "@/components/AuthGuard";
 
@@ -40,17 +37,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-background font-sans antialiased" suppressHydrationWarning>
         <ThemeProvider>
           <AuthGuard>
-            <SidebarProvider>
-              <AppSidebar />
-              <SidebarInset className="min-w-0">
-                <div className="sticky top-0 z-10 bg-background">
-                  <Navbar />
-                </div>
-                <div className="flex-1 overflow-auto overflow-x-hidden p-4 lg:p-6">
-                  {children}
-                </div>
-              </SidebarInset>
-            </SidebarProvider>
+            {children}
           </AuthGuard>
           <Toaster />
         </ThemeProvider>

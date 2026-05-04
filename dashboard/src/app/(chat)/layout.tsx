@@ -5,13 +5,13 @@ export const metadata: Metadata = {
   description: "Chat with AI models via Hexos",
 };
 
-export default function ChatLayout({
+export default function ChatGroupLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
+    <div className="h-screen flex flex-col overflow-hidden">
       {children}
     </div>
   );
