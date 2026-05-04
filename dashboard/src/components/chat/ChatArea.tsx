@@ -14,6 +14,7 @@ import {
   Sparkles,
   Sun,
   Moon,
+  Paperclip,
 } from "lucide-react";
 import { useThemeStore } from "@/stores/theme";
 
@@ -101,7 +102,6 @@ export function ChatArea() {
     abortRef.current = controller;
 
     try {
-      // Build messages for API (exclude the empty assistant placeholder)
       const currentMessages = useChatStore.getState().activeMessages;
       const apiMessages = currentMessages
         .filter((m) => m.id !== assistantMsg.id)
@@ -141,7 +141,6 @@ export function ChatArea() {
         return;
       }
 
-      // Stream SSE
       const reader = res.body?.getReader();
       if (!reader) {
         updateMessageLocal(assistantMsg.id, "⚠️ No response body");
@@ -180,10 +179,8 @@ export function ChatArea() {
         }
       }
 
-      // Save final content to server
       await saveMessage(sessionId!, assistantMsg.id, fullContent);
 
-      // Auto-generate title from first user message
       const currentSession = useChatStore.getState().sessions.find((s) => s.id === sessionId);
       if (currentSession?.title === "New Chat" && text.length > 0) {
         const title = text.length > 50 ? text.slice(0, 50) + "…" : text;
@@ -191,7 +188,6 @@ export function ChatArea() {
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
-        // User cancelled — save what we have
         const currentContent = useChatStore.getState().activeMessages.find((m) => m.id === assistantMsg.id)?.content;
         if (currentContent) {
           await saveMessage(sessionId!, assistantMsg.id, currentContent);
@@ -229,11 +225,67 @@ export function ChatArea() {
 
   const hasMessages = activeMessages.length > 0;
 
+  /* ---------------------------------------------------------------- */
+  /*  Input box with footer (shared between empty & chat states)       */
+  /* ---------------------------------------------------------------- */
+  const inputBox = (
+    <div className="chat-input-box">
+      {/* Textarea area */}
+      <div className="flex items-end gap-2 px-3 pt-3 pb-1">
+        <textarea
+          ref={textareaRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Message Hexos..."
+          rows={1}
+          className="chat-input flex-1 py-1"
+          disabled={isGenerating}
+        />
+      </div>
+      {/* Footer: attachment (left) | model picker + send (right) */}
+      <div className="flex items-center justify-between px-2 pb-2 pt-1">
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Attach file"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <Paperclip className="size-4" />
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <ModelSelector models={models} />
+          {isGenerating ? (
+            <Button
+              variant="default"
+              size="icon-sm"
+              onClick={stopGeneration}
+              title="Stop generating"
+            >
+              <Square className="size-3.5" />
+            </Button>
+          ) : (
+            <Button
+              variant="default"
+              size="icon-sm"
+              onClick={sendMessage}
+              disabled={!input.trim()}
+              title="Send message"
+            >
+              <ArrowUp className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-background">
-      {/* Top bar with model selector */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border">
-        <ModelSelector models={models} />
+      {/* Top bar */}
+      <div className="flex items-center justify-end px-4 py-2 border-b border-border">
         <div className="flex items-center gap-2">
           {activeSession && hasMessages && (
             <span className="text-xs text-muted-foreground">
@@ -244,64 +296,22 @@ export function ChatArea() {
         </div>
       </div>
 
-      {/* Empty state: centered with input */}
+      {/* Empty state: greeting + centered input */}
       {!hasMessages && (
         <div className="flex-1 flex flex-col items-center justify-center px-4">
-          <div className="flex items-center gap-2 mb-6 animate-fade-in">
-            <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Sparkles className="size-5 text-primary" />
+          {/* Greeting */}
+          <div className="flex items-center gap-3 mb-8 animate-fade-in">
+            <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center">
+              <Sparkles className="size-6 text-primary" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold">Hexos Chat</h2>
-              <p className="text-xs text-muted-foreground">Powered by your connected AI providers</p>
+              <h1 className="text-xl font-semibold">What can I help you with?</h1>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-lg w-full mb-6 animate-fade-in-up">
-            {[
-              "Explain quantum computing in simple terms",
-              "Write a Python function to sort a list",
-              "What are the pros and cons of TypeScript?",
-              "Help me debug a React useEffect issue",
-            ].map((ex) => (
-              <button
-                key={ex}
-                onClick={() => {
-                  setInput(ex);
-                  textareaRef.current?.focus();
-                }}
-                className="chat-empty-card text-left text-xs px-3 py-2.5 text-muted-foreground hover:text-foreground"
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
-          {/* Input centered */}
-          <div className="w-full max-w-4xl animate-fade-in-up">
-            <div className="chat-input-wrapper relative flex items-end gap-2 px-3 py-2">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Message Hexos..."
-                rows={1}
-                className="chat-input flex-1 py-1"
-                disabled={isGenerating}
-              />
-              <Button
-                variant="default"
-                size="icon-sm"
-                onClick={sendMessage}
-                disabled={!input.trim()}
-                title="Send message"
-                className="shrink-0"
-              >
-                <ArrowUp className="size-3.5" />
-              </Button>
-            </div>
-            <p className="text-[10px] text-muted-foreground text-center mt-2">
-              Hexos AI Gateway — responses may be inaccurate
-            </p>
+
+          {/* Centered input */}
+          <div className="w-full max-w-3xl animate-fade-in-up">
+            {inputBox}
           </div>
         </div>
       )}
@@ -319,45 +329,9 @@ export function ChatArea() {
           </div>
 
           {/* Input pinned to bottom */}
-          <div className="border-t border-border bg-background animate-slide-up">
+          <div className="bg-background animate-slide-up">
             <div className="max-w-4xl mx-auto px-4 py-3">
-              <div className="chat-input-wrapper relative flex items-end gap-2 px-3 py-2">
-                <textarea
-                  ref={textareaRef}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Message Hexos..."
-                  rows={1}
-                  className="chat-input flex-1 py-1"
-                  disabled={isGenerating}
-                />
-                {isGenerating ? (
-                  <Button
-                    variant="default"
-                    size="icon-sm"
-                    onClick={stopGeneration}
-                    title="Stop generating"
-                    className="shrink-0"
-                  >
-                    <Square className="size-3.5" />
-                  </Button>
-                ) : (
-                  <Button
-                    variant="default"
-                    size="icon-sm"
-                    onClick={sendMessage}
-                    disabled={!input.trim()}
-                    title="Send message"
-                    className="shrink-0"
-                  >
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                )}
-              </div>
-              <p className="text-[10px] text-muted-foreground text-center mt-2">
-                Hexos AI Gateway — responses may be inaccurate
-              </p>
+              {inputBox}
             </div>
           </div>
         </>
@@ -367,7 +341,7 @@ export function ChatArea() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Empty state                                                        */
+/*  Theme toggle                                                       */
 /* ------------------------------------------------------------------ */
 
 function ThemeToggle() {
@@ -387,5 +361,3 @@ function ThemeToggle() {
     </Button>
   );
 }
-
-
