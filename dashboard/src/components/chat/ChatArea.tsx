@@ -349,8 +349,12 @@ export function ChatArea() {
         <>
           <div className="chat-messages-scroll flex-1 overflow-y-auto">
             <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-              {activeMessages.map((msg) => (
-                <ChatMessage key={msg.id} message={msg} />
+              {activeMessages.map((msg, idx) => (
+                <ChatMessage
+                  key={msg.id}
+                  message={msg}
+                  isStreaming={isGenerating && msg.role === "assistant" && idx === activeMessages.length - 1}
+                />
               ))}
               <div ref={messagesEndRef} />
             </div>

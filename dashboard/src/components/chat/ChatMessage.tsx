@@ -11,6 +11,7 @@ import { copyText } from "@/lib/utils";
 
 interface Props {
   message: ChatMessageType;
+  isStreaming?: boolean;
 }
 
 function CodeBlockHeader({ language, code }: { language: string; code: string }) {
@@ -47,7 +48,7 @@ function CodeBlockHeader({ language, code }: { language: string; code: string })
   );
 }
 
-export function ChatMessage({ message }: Props) {
+export function ChatMessage({ message, isStreaming }: Props) {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
@@ -85,90 +86,12 @@ export function ChatMessage({ message }: Props) {
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         ) : (
           <div className="prose prose-base dark:prose-invert max-w-none break-words prose-p:my-2.5 prose-pre:my-3 prose-ul:my-2.5 prose-ol:my-2.5 prose-headings:my-3 prose-li:my-1">
-            {message.content ? (
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  pre({ children }) {
-                    // Extract language and code text from children
-                    const codeChild = Array.isArray(children) ? children[0] : children;
-                    let language = "";
-                    let codeText = "";
-
-                    if (codeChild && typeof codeChild === "object" && "props" in codeChild) {
-                      const codeProps = codeChild.props as { className?: string; children?: React.ReactNode };
-                      const match = codeProps.className?.match(/language-(\w+)/);
-                      language = match ? match[1] : "";
-                      codeText = typeof codeProps.children === "string" ? codeProps.children : String(codeProps.children ?? "");
-                    }
-
-                    return (
-                      <div className="chat-code-block rounded-lg border border-border overflow-hidden my-3 not-prose">
-                        <CodeBlockHeader language={language} code={codeText.trimEnd()} />
-                        <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
-                          <code className={cn("font-mono", language && `language-${language}`)}>
-                            {codeText}
-                          </code>
-                        </pre>
-                      </div>
-                    );
-                  },
-                  code({ className, children, ...props }) {
-                    const isInline = !className;
-                    if (isInline) {
-                      return (
-                        <code className="rounded bg-muted px-1.5 py-0.5 text-[13px] font-mono" {...props}>
-                          {children}
-                        </code>
-                      );
-                    }
-                    return (
-                      <code className={cn("text-[13px] font-mono", className)} {...props}>
-                        {children}
-                      </code>
-                    );
-                  },
-                  a({ children, ...props }) {
-                    return (
-                      <a className="text-primary hover:underline" target="_blank" rel="noopener noreferrer" {...props}>
-                        {children}
-                      </a>
-                    );
-                  },
-                  table({ children, ...props }) {
-                    return (
-                      <div className="overflow-x-auto my-3">
-                        <table className="border-collapse border border-border text-sm" {...props}>
-                          {children}
-                        </table>
-                      </div>
-                    );
-                  },
-                  th({ children, ...props }) {
-                    return (
-                      <th className="border border-border px-3 py-1.5 bg-muted/50 text-left font-medium text-sm" {...props}>
-                        {children}
-                      </th>
-                    );
-                  },
-                  td({ children, ...props }) {
-                    return (
-                      <td className="border border-border px-3 py-1.5 text-sm" {...props}>
-                        {children}
-                      </td>
-                    );
-                  },
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <span className="typing-dot size-1.5 rounded-full bg-current" />
-                <span className="typing-dot size-1.5 rounded-full bg-current" />
-                <span className="typing-dot size-1.5 rounded-full bg-current" />
-              </span>
-            )}
+            {isStreaming ? (
+              // During streaming: render plain text for instant updates
+              <p className="whitespace-pre-wrap">{message.content}<span className="inline-block w-1.5 h-4 bg-primary/70 animate-pulse ml-0.5 align-middle" /></p>
+            ) : message.content ? (
+              <MarkdownContent content={message.content} />
+            ) : null}
           </div>
         )}
 
@@ -198,5 +121,89 @@ export function ChatMessage({ message }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Markdown renderer (only used after streaming completes)            */
+/* ------------------------------------------------------------------ */
+
+function MarkdownContent({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        pre({ children }) {
+          const codeChild = Array.isArray(children) ? children[0] : children;
+          let language = "";
+          let codeText = "";
+
+          if (codeChild && typeof codeChild === "object" && "props" in codeChild) {
+            const codeProps = codeChild.props as { className?: string; children?: React.ReactNode };
+            const match = codeProps.className?.match(/language-(\w+)/);
+            language = match ? match[1] : "";
+            codeText = typeof codeProps.children === "string" ? codeProps.children : String(codeProps.children ?? "");
+          }
+
+          return (
+            <div className="chat-code-block rounded-lg border border-border overflow-hidden my-3 not-prose">
+              <CodeBlockHeader language={language} code={codeText.trimEnd()} />
+              <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
+                <code className={cn("font-mono", language && `language-${language}`)}>
+                  {codeText}
+                </code>
+              </pre>
+            </div>
+          );
+        },
+        code({ className, children, ...props }) {
+          const isInline = !className;
+          if (isInline) {
+            return (
+              <code className="rounded bg-muted px-1.5 py-0.5 text-[13px] font-mono" {...props}>
+                {children}
+              </code>
+            );
+          }
+          return (
+            <code className={cn("text-[13px] font-mono", className)} {...props}>
+              {children}
+            </code>
+          );
+        },
+        a({ children, ...props }) {
+          return (
+            <a className="text-primary hover:underline" target="_blank" rel="noopener noreferrer" {...props}>
+              {children}
+            </a>
+          );
+        },
+        table({ children, ...props }) {
+          return (
+            <div className="overflow-x-auto my-3">
+              <table className="border-collapse border border-border text-sm" {...props}>
+                {children}
+              </table>
+            </div>
+          );
+        },
+        th({ children, ...props }) {
+          return (
+            <th className="border border-border px-3 py-1.5 bg-muted/50 text-left font-medium text-sm" {...props}>
+              {children}
+            </th>
+          );
+        },
+        td({ children, ...props }) {
+          return (
+            <td className="border border-border px-3 py-1.5 text-sm" {...props}>
+              {children}
+            </td>
+          );
+        },
+      }}
+    >
+      {content}
+    </ReactMarkdown>
   );
 }
