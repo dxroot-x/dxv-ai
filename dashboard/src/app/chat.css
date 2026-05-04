@@ -83,9 +83,10 @@
   color: var(--foreground);
   resize: none;
   outline: none;
-  font-size: 0.9rem;
-  line-height: 1.6;
-  max-height: 200px;
+  font-size: 1rem;
+  line-height: 1.7;
+  max-height: 240px;
+  min-height: 28px;
 }
 
 .chat-root .chat-input::placeholder {

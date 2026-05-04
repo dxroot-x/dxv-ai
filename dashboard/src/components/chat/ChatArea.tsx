@@ -264,7 +264,7 @@ export function ChatArea() {
   const inputBox = (
     <div className="chat-input-box">
       {/* Textarea area */}
-      <div className="flex items-end gap-2 px-3 pt-3 pb-1">
+      <div className="flex items-end gap-2 px-4 pt-4 pb-2">
         <textarea
           ref={textareaRef}
           value={input}
@@ -277,7 +277,7 @@ export function ChatArea() {
         />
       </div>
       {/* Footer: attachment (left) | model picker + send (right) */}
-      <div className="flex items-center justify-between px-2 pb-2 pt-1">
+      <div className="flex items-center justify-between px-3 pb-3 pt-1">
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -333,7 +333,7 @@ export function ChatArea() {
       {!hasMessages && (
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           {/* Greeting */}
-          <h1 className="text-3xl md:text-4xl font-light text-foreground/80 mb-10 animate-fade-in">
+          <h1 className="text-4xl md:text-5xl lg:text-6xl font-light text-foreground/80 mb-12 animate-fade-in">
             {greeting}
           </h1>
 
