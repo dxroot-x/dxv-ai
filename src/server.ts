@@ -13,6 +13,7 @@ import crypto from "crypto";
 import { PROVIDERS } from "./config/providers.ts";
 import { detectTools, bindTool, unbindTool, readToolConfig } from "./integration/tools.ts";
 import { getProxies, addProxy, batchAddProxies, removeProxy, removeDeadProxies, removeAllProxies, checkProxy, checkAllProxies } from "./proxy/pool.ts";
+import { listSessions as listChatSessions, getSession as getChatSession, createSession as createChatSession, updateSession as updateChatSession, deleteSession as deleteChatSession, clearSessions as clearChatSessions, addMessage as addChatMessage, updateMessage as updateChatMessage } from "./chat/store.ts";
 import { getSources, getScrapeStatus, startScrape, cancelScrape, integrateResults } from "./proxy/scraper.ts";
 import { getTunnelState, startQuickTunnel, startNamedTunnel, stopTunnel, isCloudflaredInstalled, getCloudflaredVersion, getInstallInstructions } from "./tunnel/cloudflared.ts";
 import { getFilterConfig, setFilterEnabled, setProviderOverride, setRuleEnabled, addCustomRule, updateCustomRule, removeCustomRule } from "./config/filters.ts";
@@ -1663,6 +1664,55 @@ export function createApp() {
       log.error(`[Check usage] ${conn.label} (Codex) error: ${err.message}`);
       return c.json({ error: err.message || "Check failed" }, 500);
     }
+  });
+
+  // --- Chat Sessions ---
+  app.get("/api/chat/sessions", (c) => {
+    return c.json(listChatSessions());
+  });
+
+  app.get("/api/chat/sessions/:id", (c) => {
+    const session = getChatSession(c.req.param("id"));
+    if (!session) return c.json({ error: "Session not found" }, 404);
+    return c.json(session);
+  });
+
+  app.post("/api/chat/sessions", async (c) => {
+    const body = await c.req.json();
+    const session = await createChatSession(body);
+    return c.json(session, 201);
+  });
+
+  app.patch("/api/chat/sessions/:id", async (c) => {
+    const body = await c.req.json();
+    const session = await updateChatSession(c.req.param("id"), body);
+    if (!session) return c.json({ error: "Session not found" }, 404);
+    return c.json(session);
+  });
+
+  app.delete("/api/chat/sessions/:id", async (c) => {
+    const ok = await deleteChatSession(c.req.param("id"));
+    if (!ok) return c.json({ error: "Session not found" }, 404);
+    return c.json({ ok: true });
+  });
+
+  app.delete("/api/chat/sessions", async (c) => {
+    await clearChatSessions();
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/chat/sessions/:id/messages", async (c) => {
+    const body = await c.req.json();
+    const ok = await addChatMessage(c.req.param("id"), body);
+    if (!ok) return c.json({ error: "Session not found" }, 404);
+    return c.json({ ok: true });
+  });
+
+  app.patch("/api/chat/sessions/:id/messages/:msgId", async (c) => {
+    const { content } = await c.req.json();
+    const ok = await updateChatMessage(c.req.param("id"), c.req.param("msgId"), content);
+    if (!ok) return c.json({ error: "Message not found" }, 404);
+    return c.json({ ok: true });
   });
 
   // --- Models ---

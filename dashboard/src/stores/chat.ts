@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { apiFetch } from "@/lib/api";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -17,26 +17,32 @@ export interface ChatSession {
   title: string;
   model: string;
   messages: ChatMessage[];
+  messageCount?: number;
   createdAt: number;
   updatedAt: number;
 }
 
 export interface ChatState {
-  sessions: ChatSession[];
+  sessions: Omit<ChatSession, "messages">[];
   activeSessionId: string | null;
+  activeMessages: ChatMessage[];
   selectedModel: string;
   isGenerating: boolean;
+  loading: boolean;
 
   // Actions
-  createSession: () => string;
-  deleteSession: (id: string) => void;
+  fetchSessions: () => Promise<void>;
+  loadSession: (id: string) => Promise<void>;
+  createSession: () => Promise<string>;
+  deleteSession: (id: string) => Promise<void>;
   setActiveSession: (id: string | null) => void;
   setSelectedModel: (model: string) => void;
-  addMessage: (sessionId: string, message: Omit<ChatMessage, "id" | "createdAt">) => void;
-  updateMessage: (sessionId: string, messageId: string, content: string) => void;
-  updateSessionTitle: (sessionId: string, title: string) => void;
+  addMessage: (sessionId: string, message: Omit<ChatMessage, "id" | "createdAt">) => Promise<ChatMessage>;
+  updateMessageLocal: (messageId: string, content: string) => void;
+  saveMessage: (sessionId: string, messageId: string, content: string) => Promise<void>;
+  updateSessionTitle: (sessionId: string, title: string) => Promise<void>;
   setIsGenerating: (v: boolean) => void;
-  clearSessions: () => void;
+  clearSessions: () => Promise<void>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -51,97 +57,129 @@ function generateId(): string {
 /*  Store                                                              */
 /* ------------------------------------------------------------------ */
 
-export const useChatStore = create<ChatState>()(
-  persist(
-    (set, get) => ({
-      sessions: [],
-      activeSessionId: null,
-      selectedModel: "cb/claude-sonnet-4",
-      isGenerating: false,
+export const useChatStore = create<ChatState>()((set, get) => ({
+  sessions: [],
+  activeSessionId: null,
+  activeMessages: [],
+  selectedModel: "cb/claude-sonnet-4",
+  isGenerating: false,
+  loading: false,
 
-      createSession: () => {
-        const id = generateId();
-        const session: ChatSession = {
-          id,
-          title: "New Chat",
-          model: get().selectedModel,
-          messages: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        set((state) => ({
-          sessions: [session, ...state.sessions],
-          activeSessionId: id,
-        }));
-        return id;
-      },
-
-      deleteSession: (id) => {
-        set((state) => {
-          const sessions = state.sessions.filter((s) => s.id !== id);
-          const activeSessionId =
-            state.activeSessionId === id
-              ? sessions[0]?.id ?? null
-              : state.activeSessionId;
-          return { sessions, activeSessionId };
-        });
-      },
-
-      setActiveSession: (id) => set({ activeSessionId: id }),
-
-      setSelectedModel: (model) => set({ selectedModel: model }),
-
-      addMessage: (sessionId, message) => {
-        const msg: ChatMessage = {
-          ...message,
-          id: generateId(),
-          createdAt: Date.now(),
-        };
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
-            s.id === sessionId
-              ? { ...s, messages: [...s.messages, msg], updatedAt: Date.now() }
-              : s
-          ),
-        }));
-        return msg.id;
-      },
-
-      updateMessage: (sessionId, messageId, content) => {
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
-            s.id === sessionId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === messageId ? { ...m, content } : m
-                  ),
-                  updatedAt: Date.now(),
-                }
-              : s
-          ),
-        }));
-      },
-
-      updateSessionTitle: (sessionId, title) => {
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
-            s.id === sessionId ? { ...s, title } : s
-          ),
-        }));
-      },
-
-      setIsGenerating: (v) => set({ isGenerating: v }),
-
-      clearSessions: () => set({ sessions: [], activeSessionId: null }),
-    }),
-    {
-      name: "hexos-chat-sessions",
-      partialize: (state) => ({
-        sessions: state.sessions,
-        activeSessionId: state.activeSessionId,
-        selectedModel: state.selectedModel,
-      }),
+  fetchSessions: async () => {
+    set({ loading: true });
+    try {
+      const sessions = await apiFetch<Omit<ChatSession, "messages">[]>("/api/chat/sessions");
+      set({ sessions, loading: false });
+    } catch {
+      set({ loading: false });
     }
-  )
-);
+  },
+
+  loadSession: async (id: string) => {
+    try {
+      const session = await apiFetch<ChatSession>(`/api/chat/sessions/${id}`);
+      set({ activeSessionId: id, activeMessages: session.messages });
+    } catch {
+      // Session might have been deleted
+    }
+  },
+
+  createSession: async () => {
+    const id = generateId();
+    const session: ChatSession = {
+      id,
+      title: "New Chat",
+      model: get().selectedModel,
+      messages: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    await apiFetch("/api/chat/sessions", {
+      method: "POST",
+      body: JSON.stringify(session),
+    });
+    set((state) => ({
+      sessions: [{ id, title: session.title, model: session.model, createdAt: session.createdAt, updatedAt: session.updatedAt, messageCount: 0 }, ...state.sessions],
+      activeSessionId: id,
+      activeMessages: [],
+    }));
+    return id;
+  },
+
+  deleteSession: async (id) => {
+    await apiFetch(`/api/chat/sessions/${id}`, { method: "DELETE" });
+    set((state) => {
+      const sessions = state.sessions.filter((s) => s.id !== id);
+      const activeSessionId = state.activeSessionId === id
+        ? sessions[0]?.id ?? null
+        : state.activeSessionId;
+      const activeMessages = state.activeSessionId === id ? [] : state.activeMessages;
+      return { sessions, activeSessionId, activeMessages };
+    });
+    // Load new active session if changed
+    const newActive = get().activeSessionId;
+    if (newActive && newActive !== id) {
+      get().loadSession(newActive);
+    }
+  },
+
+  setActiveSession: (id) => {
+    set({ activeSessionId: id });
+    if (id) get().loadSession(id);
+    else set({ activeMessages: [] });
+  },
+
+  setSelectedModel: (model) => set({ selectedModel: model }),
+
+  addMessage: async (sessionId, message) => {
+    const msg: ChatMessage = {
+      ...message,
+      id: generateId(),
+      createdAt: Date.now(),
+    };
+    // Optimistic update
+    set((state) => ({
+      activeMessages: [...state.activeMessages, msg],
+    }));
+    // Persist to server
+    await apiFetch(`/api/chat/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(msg),
+    });
+    return msg;
+  },
+
+  updateMessageLocal: (messageId, content) => {
+    set((state) => ({
+      activeMessages: state.activeMessages.map((m) =>
+        m.id === messageId ? { ...m, content } : m
+      ),
+    }));
+  },
+
+  saveMessage: async (sessionId, messageId, content) => {
+    await apiFetch(`/api/chat/sessions/${sessionId}/messages/${messageId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ content }),
+    });
+  },
+
+  updateSessionTitle: async (sessionId, title) => {
+    await apiFetch(`/api/chat/sessions/${sessionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    });
+    set((state) => ({
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, title } : s
+      ),
+    }));
+  },
+
+  setIsGenerating: (v) => set({ isGenerating: v }),
+
+  clearSessions: async () => {
+    await apiFetch("/api/chat/sessions", { method: "DELETE" });
+    set({ sessions: [], activeSessionId: null, activeMessages: [] });
+  },
+}));

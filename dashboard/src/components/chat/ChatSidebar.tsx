@@ -131,7 +131,7 @@ export function ChatSidebar() {
                   <div
                     key={session.id}
                     className={cn(
-                      "chat-sidebar-item group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-sm",
+                      "chat-sidebar-item group flex items-center gap-2 px-2 py-1.5 cursor-pointer text-sm",
                       session.id === activeSessionId
                         ? "active text-foreground"
                         : "text-foreground/70"
@@ -175,7 +175,7 @@ export function ChatSidebar() {
             variant="ghost"
             size="sm"
             className="w-full justify-start text-xs text-muted-foreground"
-            onClick={clearSessions}
+            onClick={() => clearSessions()}
           >
             <Trash2 className="size-3.5 mr-1.5" />
             Clear all chats

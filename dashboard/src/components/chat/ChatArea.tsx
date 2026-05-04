@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useChatStore } from "@/stores/chat";
 import { useModelsStore } from "@/stores/models";
 import { useKeysStore } from "@/stores/keys";
@@ -12,43 +12,48 @@ import {
   ArrowUp,
   Square,
   Sparkles,
+  Sun,
+  Moon,
 } from "lucide-react";
-
+import { useThemeStore } from "@/stores/theme";
 
 export function ChatArea() {
   const {
     sessions,
     activeSessionId,
+    activeMessages,
     selectedModel,
     isGenerating,
     createSession,
     addMessage,
-    updateMessage,
+    updateMessageLocal,
+    saveMessage,
     updateSessionTitle,
     setIsGenerating,
+    fetchSessions,
   } = useChatStore();
 
   const { models, fetch: fetchModels } = useModelsStore();
   const { keys, fetch: fetchKeys } = useKeysStore();
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
-  const messages = useMemo(() => activeSession?.messages ?? [], [activeSession?.messages]);
 
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Fetch models and keys on mount
+  // Fetch models, keys, and sessions on mount
   useEffect(() => {
     fetchModels();
     fetchKeys();
-  }, [fetchModels, fetchKeys]);
+    fetchSessions();
+  }, [fetchModels, fetchKeys, fetchSessions]);
 
   // Auto-scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [activeMessages]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -71,21 +76,15 @@ export function ChatArea() {
 
     let sessionId = activeSessionId;
     if (!sessionId) {
-      sessionId = createSession();
+      sessionId = await createSession();
     }
 
     // Add user message
-    addMessage(sessionId, { role: "user", content: text });
+    await addMessage(sessionId, { role: "user", content: text });
     setInput("");
 
     // Add placeholder assistant message
-    addMessage(sessionId, { role: "assistant", content: "" });
-
-    // Get the latest session state after adding messages
-    const currentSession = useChatStore.getState().sessions.find((s) => s.id === sessionId);
-    const allMessages = currentSession?.messages ?? [];
-    // The assistant placeholder is the last message
-    const assistantMsg = allMessages[allMessages.length - 1];
+    const assistantMsg = await addMessage(sessionId, { role: "assistant", content: "" });
 
     setIsGenerating(true);
     const controller = new AbortController();
@@ -93,7 +92,8 @@ export function ChatArea() {
 
     try {
       // Build messages for API (exclude the empty assistant placeholder)
-      const apiMessages = allMessages
+      const currentMessages = useChatStore.getState().activeMessages;
+      const apiMessages = currentMessages
         .filter((m) => m.id !== assistantMsg.id)
         .map((m) => ({ role: m.role, content: m.content }));
 
@@ -125,7 +125,8 @@ export function ChatArea() {
         } catch {
           errMsg = errText || errMsg;
         }
-        updateMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`);
+        updateMessageLocal(assistantMsg.id, `⚠️ ${errMsg}`);
+        await saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`);
         setIsGenerating(false);
         return;
       }
@@ -133,7 +134,8 @@ export function ChatArea() {
       // Stream SSE
       const reader = res.body?.getReader();
       if (!reader) {
-        updateMessage(sessionId!, assistantMsg.id, "⚠️ No response body");
+        updateMessageLocal(assistantMsg.id, "⚠️ No response body");
+        await saveMessage(sessionId!, assistantMsg.id, "⚠️ No response body");
         setIsGenerating(false);
         return;
       }
@@ -160,7 +162,7 @@ export function ChatArea() {
             const delta = parsed.choices?.[0]?.delta?.content;
             if (delta) {
               fullContent += delta;
-              updateMessage(sessionId!, assistantMsg.id, fullContent);
+              updateMessageLocal(assistantMsg.id, fullContent);
             }
           } catch {
             // skip malformed chunks
@@ -168,24 +170,27 @@ export function ChatArea() {
         }
       }
 
+      // Save final content to server
+      await saveMessage(sessionId!, assistantMsg.id, fullContent);
+
       // Auto-generate title from first user message
+      const currentSession = useChatStore.getState().sessions.find((s) => s.id === sessionId);
       if (currentSession?.title === "New Chat" && text.length > 0) {
         const title = text.length > 50 ? text.slice(0, 50) + "…" : text;
-        updateSessionTitle(sessionId!, title);
+        await updateSessionTitle(sessionId!, title);
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
-        // User cancelled
+        // User cancelled — save what we have
+        const currentContent = useChatStore.getState().activeMessages.find((m) => m.id === assistantMsg.id)?.content;
+        if (currentContent) {
+          await saveMessage(sessionId!, assistantMsg.id, currentContent);
+        }
       } else {
-        const currentContent = useChatStore
-          .getState()
-          .sessions.find((s) => s.id === sessionId)
-          ?.messages.find((m) => m.id === assistantMsg.id)?.content;
-        updateMessage(
-          sessionId!,
-          assistantMsg.id,
-          (currentContent || "") + "\n\n⚠️ Connection error"
-        );
+        const currentContent = useChatStore.getState().activeMessages.find((m) => m.id === assistantMsg.id)?.content;
+        const errContent = (currentContent || "") + "\n\n⚠️ Connection error";
+        updateMessageLocal(assistantMsg.id, errContent);
+        await saveMessage(sessionId!, assistantMsg.id, errContent);
       }
     } finally {
       abortRef.current = null;
@@ -199,7 +204,8 @@ export function ChatArea() {
     keys,
     createSession,
     addMessage,
-    updateMessage,
+    updateMessageLocal,
+    saveMessage,
     updateSessionTitle,
     setIsGenerating,
   ]);
@@ -219,22 +225,23 @@ export function ChatArea() {
         <div className="flex items-center gap-2">
           {activeSession && (
             <span className="text-xs text-muted-foreground">
-              {messages.length} message{messages.length !== 1 ? "s" : ""}
+              {activeMessages.length} message{activeMessages.length !== 1 ? "s" : ""}
             </span>
           )}
+          <ThemeToggle />
         </div>
       </div>
 
       {/* Messages area */}
       <div className="chat-messages-scroll flex-1 overflow-y-auto">
-        {messages.length === 0 ? (
+        {activeMessages.length === 0 ? (
           <EmptyState onExampleClick={(text) => {
             setInput(text);
             textareaRef.current?.focus();
           }} />
         ) : (
           <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
-            {messages.map((msg) => (
+            {activeMessages.map((msg) => (
               <ChatMessage key={msg.id} message={msg} />
             ))}
             <div ref={messagesEndRef} />
@@ -291,6 +298,24 @@ export function ChatArea() {
 /* ------------------------------------------------------------------ */
 /*  Empty state                                                        */
 /* ------------------------------------------------------------------ */
+
+function ThemeToggle() {
+  const { theme, toggleTheme } = useThemeStore();
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      onClick={toggleTheme}
+      title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+    >
+      {theme === "dark" ? (
+        <Sun className="size-3.5" />
+      ) : (
+        <Moon className="size-3.5" />
+      )}
+    </Button>
+  );
+}
 
 function EmptyState({ onExampleClick }: { onExampleClick: (text: string) => void }) {
   const examples = [
