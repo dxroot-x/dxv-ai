@@ -19,6 +19,7 @@ import {
   List,
   Search,
   Cloud,
+  MessageCircle,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
@@ -51,6 +52,7 @@ const navItems = [
   { label: "Integration", icon: LinkIcon, href: "/integration" },
   { label: "Tunnel", icon: Cloud, href: "/tunnel" },
   { label: "Security", icon: Shield, href: "/security" },
+  { label: "Chat", icon: MessageCircle, href: "/chat" },
 ];
 
 const proxySubItems = [
