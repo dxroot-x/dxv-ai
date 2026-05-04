@@ -47,6 +47,46 @@ function subscribeStream(cb: () => void) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Tool status store — tracks active tool executions                  */
+/* ------------------------------------------------------------------ */
+
+export interface ToolStatus {
+  tool: string;
+  status: "executing" | "done";
+  query: string;
+}
+
+let _toolStatuses: ToolStatus[] = [];
+const _toolListeners = new Set<() => void>();
+
+function _notifyTool() {
+  for (const l of _toolListeners) l();
+}
+
+function addToolStatus(status: ToolStatus) {
+  // Update existing or add new
+  const idx = _toolStatuses.findIndex((t) => t.tool === status.tool && t.query === status.query);
+  if (idx >= 0) {
+    _toolStatuses = [..._toolStatuses];
+    _toolStatuses[idx] = status;
+  } else {
+    _toolStatuses = [..._toolStatuses, status];
+  }
+  _notifyTool();
+}
+
+function clearToolStatuses() {
+  _toolStatuses = [];
+  _notifyTool();
+}
+
+export function getToolStatuses() { return _toolStatuses; }
+export function subscribeToolStatus(cb: () => void) {
+  _toolListeners.add(cb);
+  return () => { _toolListeners.delete(cb); };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Greeting by time of day, random language                           */
 /* ------------------------------------------------------------------ */
 
@@ -106,6 +146,7 @@ export function ChatArea() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const streamingContent = useSyncExternalStore(subscribeStream, getStreamContent, () => null);
   const streamingMsgId = useSyncExternalStore(subscribeStream, getStreamMsgId, () => null);
+  const toolStatuses = useSyncExternalStore(subscribeToolStatus, getToolStatuses, () => [] as ToolStatus[]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -217,6 +258,9 @@ export function ChatArea() {
   const generateSessionTitle = async (userText: string, assistantText: string, sessionId: string) => {
     const fallbackTitle = userText.length > 50 ? userText.slice(0, 50) + "…" : userText;
 
+    // Always set fallback immediately so title is never stuck on "New Chat"
+    updateSessionTitle(sessionId, fallbackTitle).catch(() => { });
+
     try {
       const apiKey = keys[0]?.key;
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -240,19 +284,17 @@ export function ChatArea() {
         }),
       });
 
-      if (!res.ok) throw new Error("API error");
+      if (!res.ok) return; // fallback already set
 
       const data = await res.json();
       const generated = data.choices?.[0]?.message?.content?.trim();
 
       if (generated && generated.length > 0 && generated.length <= 80) {
         updateSessionTitle(sessionId, generated).catch(() => { });
-      } else {
-        updateSessionTitle(sessionId, fallbackTitle).catch(() => { });
       }
+      // If generated title is bad, fallback is already set
     } catch {
-      // Fallback to truncated user message
-      updateSessionTitle(sessionId, fallbackTitle).catch(() => { });
+      // Fallback already set above
     }
   };
 
@@ -313,7 +355,7 @@ export function ChatArea() {
         headers["Authorization"] = `Bearer ${apiKey}`;
       }
 
-      const res = await fetch(`${BASE_URL}/v1/chat/completions`, {
+      const res = await fetch(`${BASE_URL}/api/chat/completions`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -369,6 +411,7 @@ export function ChatArea() {
       requestAnimationFrame(renderLoop);
 
       // Read loop — runs as fast as chunks arrive, never blocked by rendering
+      clearToolStatuses();
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -378,10 +421,27 @@ export function ChatArea() {
         buffer = lines.pop() || "";
 
         let chunkDelta = "";
+        let currentEvent = "";
         for (const line of lines) {
+          // Track SSE event type
+          if (line.startsWith("event: ")) {
+            currentEvent = line.slice(7).trim();
+            continue;
+          }
           if (!line.startsWith("data: ")) continue;
           const data = line.slice(6).trim();
           if (data === "[DONE]") continue;
+
+          // Handle tool status events
+          if (currentEvent === "tool_status") {
+            try {
+              const status = JSON.parse(data);
+              addToolStatus(status);
+            } catch {}
+            currentEvent = "";
+            continue;
+          }
+          currentEvent = "";
 
           try {
             const parsed = JSON.parse(data);
@@ -583,6 +643,7 @@ export function ChatArea() {
                     key={msg.id}
                     message={displayMsg}
                     isStreaming={isThisStreaming}
+                    toolStatuses={isThisStreaming ? toolStatuses : undefined}
                   />
                 );
               })}

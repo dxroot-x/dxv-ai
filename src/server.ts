@@ -14,6 +14,7 @@ import { PROVIDERS } from "./config/providers.ts";
 import { detectTools, bindTool, unbindTool, readToolConfig } from "./integration/tools.ts";
 import { getProxies, addProxy, batchAddProxies, removeProxy, removeDeadProxies, removeAllProxies, checkProxy, checkAllProxies } from "./proxy/pool.ts";
 import { listSessions as listChatSessions, getSession as getChatSession, createSession as createChatSession, updateSession as updateChatSession, deleteSession as deleteChatSession, clearSessions as clearChatSessions, addMessage as addChatMessage, updateMessage as updateChatMessage } from "./chat/store.ts";
+import { CHAT_TOOLS, executeTool, type ToolCall } from "./chat/tools.ts";
 import { getSources, getScrapeStatus, startScrape, cancelScrape, integrateResults } from "./proxy/scraper.ts";
 import { getTunnelState, startQuickTunnel, startNamedTunnel, stopTunnel, isCloudflaredInstalled, getCloudflaredVersion, getInstallInstructions } from "./tunnel/cloudflared.ts";
 import { getFilterConfig, setFilterEnabled, setProviderOverride, setRuleEnabled, addCustomRule, updateCustomRule, removeCustomRule } from "./config/filters.ts";
@@ -1738,6 +1739,220 @@ export function createApp() {
     const ok = await updateChatMessage(c.req.param("id"), c.req.param("msgId"), content);
     if (!ok) return c.json({ error: "Message not found" }, 404);
     return c.json({ ok: true });
+  });
+
+  // --- Chat Completions with Tools (dashboard chat) ---
+  app.post("/api/chat/completions", async (c) => {
+    let body: any;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: { message: "Invalid JSON body", type: "invalid_request_error" } }, 400);
+    }
+
+    const modelId = body.model as string;
+    const messages = body.messages ?? [];
+
+    log.req("POST", "/api/chat/completions", `model=${modelId} msgs=${messages.length} tools=web_search`);
+
+    const encoder = new TextEncoder();
+
+    // Helper: send an SSE event
+    const sseEvent = (event: string, data: any): Uint8Array => {
+      return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const sseData = (data: string): Uint8Array => {
+      return encoder.encode(`data: ${data}\n\n`);
+    };
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        // Padding for Chrome
+        controller.enqueue(encoder.encode(": " + " ".repeat(2048) + "\n\n"));
+
+        let currentMessages = [...messages];
+        let maxToolRounds = 3; // Prevent infinite loops
+        let toolsUsed = false; // After first tool use, force text response
+
+        while (maxToolRounds-- > 0) {
+          const reqBody: any = {
+            model: modelId,
+            messages: currentMessages,
+            stream: true,
+          };
+
+          // Only offer tools on the first round, or if tools haven't been used yet
+          if (!toolsUsed) {
+            reqBody.tools = CHAT_TOOLS;
+            reqBody.tool_choice = "auto";
+          }
+
+          let upstream: Response;
+          try {
+            upstream = await proxyRequest(modelId, reqBody, true);
+          } catch (err) {
+            log.error("chat-tools", `proxyRequest failed: ${err}`);
+            controller.enqueue(sseData(JSON.stringify({
+              choices: [{ index: 0, delta: { content: `\n\n⚠️ Error: ${err instanceof Error ? err.message : "Request failed"}` }, finish_reason: null }],
+            })));
+            controller.enqueue(sseData("[DONE]"));
+            controller.close();
+            return;
+          }
+
+          if (!upstream.body) {
+            log.error("chat-tools", "No response body from upstream");
+            controller.enqueue(sseData("[DONE]"));
+            controller.close();
+            return;
+          }
+
+          // Check for error responses
+          if (upstream.status >= 400) {
+            log.error("chat-tools", `Upstream error ${upstream.status}`);
+            // Try to read error and forward as content
+            try {
+              const reader = upstream.body.getReader();
+              const decoder = new TextDecoder();
+              let errText = "";
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                errText += decoder.decode(value, { stream: true });
+              }
+              controller.enqueue(sseData(JSON.stringify({
+                choices: [{ index: 0, delta: { content: `\n\n⚠️ Error ${upstream.status}: ${errText.slice(0, 200)}` }, finish_reason: null }],
+              })));
+            } catch {}
+            controller.enqueue(sseData("[DONE]"));
+            controller.close();
+            return;
+          }
+
+          // Read the upstream SSE stream, forward content deltas, accumulate tool_calls
+          const reader = upstream.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = "";
+          let toolCalls: ToolCall[] = [];
+          let contentBuffer = "";
+          let finishReason = "";
+          const roundNum = 3 - maxToolRounds;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            sseBuffer += decoder.decode(value, { stream: true });
+
+            const events = sseBuffer.split("\n\n");
+            sseBuffer = events.pop() || "";
+
+            for (const event of events) {
+              for (const line of event.split("\n")) {
+                if (!line.startsWith("data: ")) continue;
+                const data = line.slice(6).trim();
+                if (data === "[DONE]") continue;
+
+                try {
+                  const parsed = JSON.parse(data);
+                  const choice = parsed.choices?.[0];
+                  if (!choice) continue;
+
+                  // Forward content deltas to client
+                  if (choice.delta?.content) {
+                    contentBuffer += choice.delta.content;
+                    controller.enqueue(sseData(data));
+                  }
+
+                  // Accumulate tool calls
+                  if (choice.delta?.tool_calls) {
+                    for (const tc of choice.delta.tool_calls) {
+                      const idx = tc.index ?? toolCalls.length;
+                      if (!toolCalls[idx]) {
+                        toolCalls[idx] = { id: tc.id || "", type: "function", function: { name: "", arguments: "" } };
+                      }
+                      if (tc.id) toolCalls[idx].id = tc.id;
+                      if (tc.function?.name) toolCalls[idx].function.name += tc.function.name;
+                      if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
+                    }
+                  }
+
+                  if (choice.finish_reason) {
+                    finishReason = choice.finish_reason;
+                  }
+                } catch {}
+              }
+            }
+          }
+
+          log.info("chat-tools", `Round ${roundNum}: finish=${finishReason} content=${contentBuffer.length}ch tools=${toolCalls.length}`);
+
+          // If no tool calls, we're done — send [DONE]
+          if (finishReason !== "tool_calls" || toolCalls.length === 0) {
+            controller.enqueue(sseData("[DONE]"));
+            controller.close();
+            return;
+          }
+
+          // Tool calls detected — execute them
+          // Push assistant message with tool_calls ONCE
+          currentMessages.push({
+            role: "assistant",
+            content: contentBuffer || null,
+            tool_calls: toolCalls.map((t) => ({
+              id: t.id,
+              type: "function",
+              function: { name: t.function.name, arguments: t.function.arguments },
+            })),
+          });
+
+          toolsUsed = true;
+
+          // Execute each tool and send status events
+          for (const tc of toolCalls) {
+            let args: any = {};
+            try { args = JSON.parse(tc.function.arguments); } catch {}
+
+            controller.enqueue(sseEvent("tool_status", {
+              tool: tc.function.name,
+              status: "executing",
+              query: args.query || args.input || "",
+            }));
+
+            const result = await executeTool(tc);
+
+            controller.enqueue(sseEvent("tool_status", {
+              tool: tc.function.name,
+              status: "done",
+              query: args.query || args.input || "",
+            }));
+
+            // Push tool result message
+            currentMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: result,
+            });
+          }
+
+          // Reset for next round
+          contentBuffer = "";
+        }
+
+        // Max rounds exceeded — close stream
+        controller.enqueue(sseData("[DONE]"));
+        controller.close();
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   });
 
   // --- Models ---

@@ -5,13 +5,15 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage as ChatMessageType } from "@/stores/chat";
 import { cn } from "@/lib/utils";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, Globe, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/utils";
+import type { ToolStatus } from "@/components/chat/ChatArea";
 
 interface Props {
   message: ChatMessageType;
   isStreaming?: boolean;
+  toolStatuses?: ToolStatus[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -562,7 +564,7 @@ function StreamingContent({ content }: { content: string }) {
 /*  Main ChatMessage component                                         */
 /* ------------------------------------------------------------------ */
 
-export function ChatMessage({ message, isStreaming }: Props) {
+export function ChatMessage({ message, isStreaming, toolStatuses }: Props) {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
@@ -609,6 +611,27 @@ export function ChatMessage({ message, isStreaming }: Props) {
           </div>
         ) : (
           <div className="prose prose-base dark:prose-invert max-w-none break-words prose-p:my-2.5 prose-pre:my-3 prose-ul:my-2.5 prose-ol:my-2.5 prose-headings:my-3 prose-li:my-1">
+            {/* Tool status indicators */}
+            {toolStatuses && toolStatuses.length > 0 && (
+              <div className="not-prose mb-3 space-y-1.5">
+                {toolStatuses.map((ts, i) => (
+                  <div
+                    key={`${ts.tool}-${ts.query}-${i}`}
+                    className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-md px-2.5 py-1.5"
+                  >
+                    {ts.status === "executing" ? (
+                      <Loader2 className="size-3 animate-spin text-blue-500" />
+                    ) : (
+                      <Globe className="size-3 text-green-500" />
+                    )}
+                    <span className="font-medium">
+                      {ts.status === "executing" ? "Searching" : "Searched"}:
+                    </span>
+                    <span className="italic truncate max-w-[300px]">{ts.query}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {isStreaming ? (
               <StreamingContent content={message.content} />
             ) : message.content ? (
