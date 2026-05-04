@@ -24,6 +24,28 @@
 
   /* Override radius for rounded UI */
   --radius: 0.625rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+}
+
+/* Force rounded on all interactive elements inside chat */
+.chat-root button,
+.chat-root [data-slot="button"] {
+  border-radius: 0.5rem;
+}
+
+.chat-root [data-slot="dropdown-menu-content"],
+.chat-root [data-slot="select-content"],
+.chat-root [data-slot="tooltip-content"] {
+  border-radius: 0.625rem;
+}
+
+.chat-root [data-slot="dropdown-menu-item"],
+.chat-root [data-slot="select-item"] {
+  border-radius: 0.375rem;
 }
 
 /* Chat-specific CSS variables — Dark mode */

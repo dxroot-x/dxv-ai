@@ -271,7 +271,7 @@ export function ChatArea() {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Message Hexos..."
-          rows={1}
+          rows={2}
           className="chat-input flex-1 py-1"
           disabled={isGenerating}
         />
