@@ -57,7 +57,7 @@ export function ChatSidebar() {
   return (
     <div
       className={cn(
-        "flex flex-col h-full border-r border-border bg-sidebar transition-all duration-200",
+        "chat-sidebar flex flex-col h-full border-r border-border transition-all duration-200",
         collapsed ? "w-[50px]" : "w-[260px]"
       )}
     >
@@ -113,7 +113,7 @@ export function ChatSidebar() {
 
       {/* Session list */}
       {!collapsed && (
-        <div className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
+        <div className="chat-messages-scroll flex-1 overflow-y-auto px-2 py-2 space-y-3">
           {groups.length === 0 && (
             <div className="text-center text-muted-foreground text-xs py-8">
               No conversations yet.
@@ -131,14 +131,14 @@ export function ChatSidebar() {
                   <div
                     key={session.id}
                     className={cn(
-                      "group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-sm transition-colors",
+                      "chat-sidebar-item group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-sm",
                       session.id === activeSessionId
-                        ? "bg-accent text-accent-foreground"
-                        : "hover:bg-accent/50 text-foreground/80"
+                        ? "active text-foreground"
+                        : "text-foreground/70"
                     )}
                     onClick={() => setActiveSession(session.id)}
                   >
-                    <MessageSquare className="size-3.5 shrink-0 opacity-60" />
+                    <MessageSquare className="size-3.5 shrink-0 opacity-50" />
                     <span className="flex-1 truncate text-xs">{session.title}</span>
                     <DropdownMenu>
                       <DropdownMenuTrigger

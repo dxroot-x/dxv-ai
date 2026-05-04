@@ -13,7 +13,7 @@ import {
   Square,
   Sparkles,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+
 
 export function ChatArea() {
   const {
@@ -226,7 +226,7 @@ export function ChatArea() {
       </div>
 
       {/* Messages area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="chat-messages-scroll flex-1 overflow-y-auto">
         {messages.length === 0 ? (
           <EmptyState onExampleClick={(text) => {
             setInput(text);
@@ -245,7 +245,7 @@ export function ChatArea() {
       {/* Input area */}
       <div className="border-t border-border bg-background">
         <div className="max-w-3xl mx-auto px-4 py-3">
-          <div className="relative flex items-end gap-2 rounded-xl border border-border bg-card/60 px-3 py-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 transition-all">
+          <div className="chat-input-wrapper relative flex items-end gap-2 px-3 py-2">
             <textarea
               ref={textareaRef}
               value={input}
@@ -253,7 +253,7 @@ export function ChatArea() {
               onKeyDown={handleKeyDown}
               placeholder="Message Hexos..."
               rows={1}
-              className="flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-h-[200px] py-1"
+              className="chat-input flex-1 py-1"
               disabled={isGenerating}
             />
             {isGenerating ? (
@@ -316,11 +316,7 @@ function EmptyState({ onExampleClick }: { onExampleClick: (text: string) => void
           <button
             key={ex}
             onClick={() => onExampleClick(ex)}
-            className={cn(
-              "text-left text-xs px-3 py-2.5 rounded-lg border border-border",
-              "hover:bg-accent/50 hover:border-accent transition-colors",
-              "text-muted-foreground hover:text-foreground"
-            )}
+            className="chat-empty-card text-left text-xs px-3 py-2.5 text-muted-foreground hover:text-foreground"
           >
             {ex}
           </button>

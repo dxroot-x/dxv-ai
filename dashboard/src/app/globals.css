@@ -166,18 +166,4 @@
   }
 }
 
-/* Chat animation delays */
-.animation-delay-200 {
-  animation-delay: 200ms;
-}
-.animation-delay-400 {
-  animation-delay: 400ms;
-}
 
-/* Prose overrides for chat */
-.prose pre {
-  background: var(--muted) !important;
-}
-.prose code {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-}

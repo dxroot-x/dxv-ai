@@ -41,10 +41,10 @@ export function ChatMessage({ message }: Props) {
       {/* Message bubble */}
       <div
         className={cn(
-          "relative max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm",
+          "relative max-w-[85%] px-3.5 py-2.5 text-sm",
           isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-card border border-border"
+            ? "chat-message-user text-primary-foreground"
+            : "chat-message-assistant"
         )}
       >
         {isUser ? (
@@ -112,10 +112,10 @@ export function ChatMessage({ message }: Props) {
                 {message.content}
               </ReactMarkdown>
             ) : (
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <span className="animate-pulse">●</span>
-                <span className="animate-pulse animation-delay-200">●</span>
-                <span className="animate-pulse animation-delay-400">●</span>
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                <span className="typing-dot size-1.5 rounded-full bg-current" />
+                <span className="typing-dot size-1.5 rounded-full bg-current" />
+                <span className="typing-dot size-1.5 rounded-full bg-current" />
               </span>
             )}
           </div>

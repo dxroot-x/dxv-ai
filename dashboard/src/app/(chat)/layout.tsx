@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/app/chat.css";
 
 export const metadata: Metadata = {
   title: "Chat — Hexos",
@@ -11,7 +12,7 @@ export default function ChatGroupLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
+    <div className="chat-root h-screen flex flex-col overflow-hidden">
       {children}
     </div>
   );
