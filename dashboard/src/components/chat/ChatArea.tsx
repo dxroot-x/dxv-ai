@@ -358,7 +358,7 @@ export function ChatArea() {
       {!hasMessages && (
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           {/* Greeting */}
-          <h1 className="text-4xl md:text-5xl lg:text-6xl font-light text-foreground/80 mb-12 animate-fade-in">
+          <h1 className="text-4xl md:text-5xl lg:text-6xl font-light text-foreground/80 mb-12 animate-fade-in" suppressHydrationWarning>
             {greeting}
           </h1>
 
