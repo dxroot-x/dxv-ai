@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { flushSync } from "react-dom";
 import { useChatStore } from "@/stores/chat";
 import { useModelsStore } from "@/stores/models";
 import { useKeysStore } from "@/stores/keys";
@@ -174,7 +173,7 @@ export function ChatArea() {
         } catch {
           errMsg = errText || errMsg;
         }
-        flushSync(() => setStreamingContent(`⚠️ ${errMsg}`));
+        setStreamingContent(`⚠️ ${errMsg}`);
         updateMessageLocal(assistantMsg.id, `⚠️ ${errMsg}`);
         saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`).catch(() => {});
         setStreamingContent(null);
@@ -224,8 +223,9 @@ export function ChatArea() {
         if (chunkDelta) {
           fullContent += chunkDelta;
           fullContentRef.current = fullContent;
-          // flushSync forces React to paint immediately, no batching
-          flushSync(() => setStreamingContent(fullContent));
+          setStreamingContent(fullContent);
+          // Yield to browser event loop so React can paint
+          await new Promise((r) => requestAnimationFrame(r));
         }
       }
 
