@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useChatStore } from "@/stores/chat";
 import { useModelsStore } from "@/stores/models";
 import { useKeysStore } from "@/stores/keys";
@@ -111,13 +111,13 @@ export function ChatArea() {
     }
   }, [input]);
 
-  const stopGeneration = useCallback(() => {
+  const stopGeneration = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     setIsGenerating(false);
-  }, [setIsGenerating]);
+  };
 
-  const sendMessage = useCallback(async () => {
+  const sendMessage = async () => {
     const text = input.trim();
     if (!text || isGenerating) return;
 
@@ -260,19 +260,7 @@ export function ChatArea() {
       abortRef.current = null;
       setIsGenerating(false);
     }
-  }, [
-    input,
-    isGenerating,
-    activeSessionId,
-    selectedModel,
-    keys,
-    createSession,
-    addMessage,
-    updateMessageLocal,
-    saveMessage,
-    updateSessionTitle,
-    setIsGenerating,
-  ]);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
