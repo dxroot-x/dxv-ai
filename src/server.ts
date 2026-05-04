@@ -323,6 +323,7 @@ export function createApp() {
       return c.json({ error: { message: "Invalid JSON body", type: "invalid_request_error", code: "bad_request" } }, 400);
     }
     const modelId = body.model as string;
+    const clientWantsStream = body.stream !== false; // default true if not specified
 
     // Upstream requires stream=true and a system message
     const resolved = resolveModel(modelId);
@@ -330,7 +331,7 @@ export function createApp() {
     body.stream = true;
     body.messages = augmentMessages(body.messages ?? [], providerName);
 
-    log.req("POST", "/v1/chat/completions", `model=${modelId} msgs=${body.messages.length}`);
+    log.req("POST", "/v1/chat/completions", `model=${modelId} msgs=${body.messages.length} stream=${clientWantsStream}`);
 
     const upstream = await proxyRequest(modelId, body, true);
 
@@ -342,12 +343,12 @@ export function createApp() {
 
     const reqBodyStr = JSON.stringify(body);
 
-    // Start tracking (shows "streaming" in logs)
+    // Start tracking
     let trackingId: string | undefined;
     if (accountId) {
       trackingId = await startRequest({
         model, accountId, accountLabel,
-        endpoint: "/v1/chat/completions", streaming: true, requestBody: reqBodyStr,
+        endpoint: "/v1/chat/completions", streaming: clientWantsStream, requestBody: reqBodyStr,
       });
     }
 
@@ -383,7 +384,71 @@ export function createApp() {
       }
     });
 
-    // Always stream (Service requirement)
+    // If client wants non-streaming, buffer the SSE stream and return a single JSON response
+    if (!clientWantsStream) {
+      const reader = trackedStream.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = "";
+      let finalContent = "";
+      let finishReason = "stop";
+      let completionId = "";
+      let usageData: any = null;
+      let toolCalls: any[] = [];
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+
+        const events = sseBuffer.split("\n\n");
+        sseBuffer = events.pop() || "";
+
+        for (const event of events) {
+          for (const line of event.split("\n")) {
+            if (!line.startsWith("data: ")) continue;
+            const data = line.slice(6).trim();
+            if (data === "[DONE]") continue;
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.id) completionId = parsed.id;
+              const choice = parsed.choices?.[0];
+              if (choice) {
+                if (choice.delta?.content) finalContent += choice.delta.content;
+                if (choice.finish_reason) finishReason = choice.finish_reason;
+                if (choice.delta?.tool_calls) {
+                  for (const tc of choice.delta.tool_calls) {
+                    const idx = tc.index ?? toolCalls.length;
+                    if (!toolCalls[idx]) {
+                      toolCalls[idx] = { id: tc.id || "", type: "function", function: { name: "", arguments: "" } };
+                    }
+                    if (tc.id) toolCalls[idx].id = tc.id;
+                    if (tc.function?.name) toolCalls[idx].function.name += tc.function.name;
+                    if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
+                  }
+                }
+              }
+              if (parsed.usage) usageData = parsed.usage;
+            } catch {}
+          }
+        }
+      }
+
+      const message: any = { role: "assistant", content: finalContent || null };
+      if (toolCalls.length > 0) message.tool_calls = toolCalls;
+
+      const nonStreamResponse: any = {
+        id: completionId || `chatcmpl-${Date.now()}`,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: modelId,
+        choices: [{ index: 0, message, finish_reason: finishReason }],
+      };
+      if (usageData) nonStreamResponse.usage = usageData;
+
+      return c.json(nonStreamResponse, upstream.status as any);
+    }
+
+    // Stream response to client
     return new Response(trackedStream, {
       status: upstream.status,
       headers: {
