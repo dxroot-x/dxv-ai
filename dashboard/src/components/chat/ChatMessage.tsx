@@ -75,7 +75,7 @@ export function ChatMessage({ message }: Props) {
       {/* Message bubble */}
       <div
         className={cn(
-          "relative max-w-[85%] px-3.5 py-2.5 text-sm",
+          "relative max-w-[90%] px-4 py-3 text-[15px] leading-relaxed",
           isUser
             ? "chat-message-user"
             : "chat-message-assistant"
@@ -84,7 +84,7 @@ export function ChatMessage({ message }: Props) {
         {isUser ? (
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         ) : (
-          <div className="prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-pre:my-3 prose-ul:my-2 prose-ol:my-2 prose-headings:my-3 prose-li:my-0.5">
+          <div className="prose prose-base dark:prose-invert max-w-none break-words prose-p:my-2.5 prose-pre:my-3 prose-ul:my-2.5 prose-ol:my-2.5 prose-headings:my-3 prose-li:my-1">
             {message.content ? (
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}

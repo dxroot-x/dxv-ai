@@ -240,7 +240,7 @@ export function ChatArea() {
             textareaRef.current?.focus();
           }} />
         ) : (
-          <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+          <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
             {activeMessages.map((msg) => (
               <ChatMessage key={msg.id} message={msg} />
             ))}
@@ -251,7 +251,7 @@ export function ChatArea() {
 
       {/* Input area */}
       <div className="border-t border-border bg-background">
-        <div className="max-w-3xl mx-auto px-4 py-3">
+        <div className="max-w-4xl mx-auto px-4 py-3">
           <div className="chat-input-wrapper relative flex items-end gap-2 px-3 py-2">
             <textarea
               ref={textareaRef}
