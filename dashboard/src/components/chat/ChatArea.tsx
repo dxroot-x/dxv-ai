@@ -11,12 +11,44 @@ import { ModelSelector } from "@/components/chat/ModelSelector";
 import {
   ArrowUp,
   Square,
-  Sparkles,
   Sun,
   Moon,
   Paperclip,
 } from "lucide-react";
 import { useThemeStore } from "@/stores/theme";
+
+/* ------------------------------------------------------------------ */
+/*  Greeting by time of day, random language                           */
+/* ------------------------------------------------------------------ */
+
+const GREETINGS: Record<string, { morning: string; afternoon: string; evening: string; night: string }> = {
+  en: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening", night: "Good night" },
+  id: { morning: "Selamat pagi", afternoon: "Selamat siang", evening: "Selamat sore", night: "Selamat malam" },
+  ja: { morning: "おはようございます", afternoon: "こんにちは", evening: "こんばんは", night: "おやすみなさい" },
+  ko: { morning: "좋은 아침이에요", afternoon: "안녕하세요", evening: "좋은 저녁이에요", night: "안녕히 주무세요" },
+  zh: { morning: "早上好", afternoon: "下午好", evening: "晚上好", night: "晚安" },
+  es: { morning: "Buenos días", afternoon: "Buenas tardes", evening: "Buenas tardes", night: "Buenas noches" },
+  fr: { morning: "Bonjour", afternoon: "Bon après-midi", evening: "Bonsoir", night: "Bonne nuit" },
+  de: { morning: "Guten Morgen", afternoon: "Guten Tag", evening: "Guten Abend", night: "Gute Nacht" },
+  pt: { morning: "Bom dia", afternoon: "Boa tarde", evening: "Boa noite", night: "Boa noite" },
+  it: { morning: "Buongiorno", afternoon: "Buon pomeriggio", evening: "Buonasera", night: "Buonanotte" },
+  ru: { morning: "Доброе утро", afternoon: "Добрый день", evening: "Добрый вечер", night: "Спокойной ночи" },
+  ar: { morning: "صباح الخير", afternoon: "مساء الخير", evening: "مساء الخير", night: "تصبح على خير" },
+  hi: { morning: "सुप्रभात", afternoon: "नमस्ते", evening: "शुभ संध्या", night: "शुभ रात्रि" },
+  tr: { morning: "Günaydın", afternoon: "İyi günler", evening: "İyi akşamlar", night: "İyi geceler" },
+  th: { morning: "สวัสดีตอนเช้า", afternoon: "สวัสดีตอนบ่าย", evening: "สวัสดีตอนเย็น", night: "ราตรีสวัสดิ์" },
+  vi: { morning: "Chào buổi sáng", afternoon: "Chào buổi chiều", evening: "Chào buổi tối", night: "Chúc ngủ ngon" },
+  nl: { morning: "Goedemorgen", afternoon: "Goedemiddag", evening: "Goedenavond", night: "Goedenacht" },
+  sv: { morning: "God morgon", afternoon: "God eftermiddag", evening: "God kväll", night: "God natt" },
+};
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 21 ? "evening" : "night";
+  const langs = Object.keys(GREETINGS);
+  const lang = langs[Math.floor(Math.random() * langs.length)];
+  return GREETINGS[lang][period];
+}
 
 export function ChatArea() {
   const {
@@ -41,6 +73,7 @@ export function ChatArea() {
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
   const [input, setInput] = useState("");
+  const [greeting] = useState(() => getGreeting());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -300,14 +333,9 @@ export function ChatArea() {
       {!hasMessages && (
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           {/* Greeting */}
-          <div className="flex items-center gap-3 mb-8 animate-fade-in">
-            <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center">
-              <Sparkles className="size-6 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-xl font-semibold">What can I help you with?</h1>
-            </div>
-          </div>
+          <h1 className="text-3xl md:text-4xl font-light text-foreground/80 mb-10 animate-fade-in">
+            {greeting}
+          </h1>
 
           {/* Centered input */}
           <div className="w-full max-w-3xl animate-fade-in-up">
