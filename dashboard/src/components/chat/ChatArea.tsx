@@ -123,11 +123,15 @@ export function ChatArea() {
       sessionId = await createSession();
     }
 
-    // Add user message
+    // Add user message (fire-and-forget persist)
     await addMessage(sessionId, { role: "user", content: text });
     setInput("");
 
-    // Add placeholder assistant message
+    // Build API messages from current state + the user message we just added
+    const prevMessages = useChatStore.getState().activeMessages;
+    const apiMessages = prevMessages.map((m) => ({ role: m.role, content: m.content }));
+
+    // Add placeholder assistant message (fire-and-forget persist)
     const assistantMsg = await addMessage(sessionId, { role: "assistant", content: "" });
 
     setIsGenerating(true);
@@ -135,10 +139,6 @@ export function ChatArea() {
     abortRef.current = controller;
 
     try {
-      const currentMessages = useChatStore.getState().activeMessages;
-      const apiMessages = currentMessages
-        .filter((m) => m.id !== assistantMsg.id)
-        .map((m) => ({ role: m.role, content: m.content }));
 
       const apiKey = keys[0]?.key;
       const headers: Record<string, string> = {

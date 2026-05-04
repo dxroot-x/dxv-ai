@@ -149,15 +149,15 @@ export const useChatStore = create<ChatState>()((set, get) => ({
       id: generateId(),
       createdAt: Date.now(),
     };
-    // Optimistic update
+    // Optimistic update — immediately reflect in UI
     set((state) => ({
       activeMessages: [...state.activeMessages, msg],
     }));
-    // Persist to server
-    await apiFetch(`/api/chat/sessions/${sessionId}/messages`, {
+    // Persist to server (fire-and-forget, don't block UI)
+    apiFetch(`/api/chat/sessions/${sessionId}/messages`, {
       method: "POST",
       body: JSON.stringify(msg),
-    });
+    }).catch(() => {});
     return msg;
   },
 
