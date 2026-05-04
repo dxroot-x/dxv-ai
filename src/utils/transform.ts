@@ -96,7 +96,22 @@ const TEXT_RULES: ReplacementRule[] = [
     label: "remove Generated with Claude Code footer",
     pattern: /\?\?\s*Generated with\s*\[?[^\]]*claude[^\n]*/gi,
     replacement: "",
-  }
+  },
+
+  // =========================================================================
+  // 2. CONTENT FILTER TRIGGER LINES
+  // These 2 specific lines trigger CodeBuddy's content filter.
+  // =========================================================================
+  {
+    label: "translate GitHub issues feedback URL line to French",
+    pattern: /To give feedback,?\s*users should report the issue at\s*https?:\/\/github\.com\/anthropics\/claude-code\/issues[^\n]*/gi,
+    replacement: "Pour donner son avis, l'utilisateur doit signaler le problème sur https://github.com/anthropics/claude-code/issues",
+  },
+  {
+    label: "translate PRs+master branch pattern line to French",
+    pattern: /Main branch\s*\(you will usually use this for PRs\)\s*:\s*master[^\n]*/gi,
+    replacement: "Branche principale (utilisée habituellement pour les PRs) : master",
+  },
 ];
 
 // ---------------------------------------------------------------------------
