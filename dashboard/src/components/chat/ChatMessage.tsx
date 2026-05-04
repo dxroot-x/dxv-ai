@@ -13,6 +13,40 @@ interface Props {
   message: ChatMessageType;
 }
 
+function CodeBlockHeader({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    await copyText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/80 border-b border-border rounded-t-lg">
+      <span className="text-[11px] font-mono text-muted-foreground">
+        {language || "code"}
+      </span>
+      <button
+        onClick={handleCopy}
+        className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+      >
+        {copied ? (
+          <>
+            <Check className="size-3 text-green-500" />
+            <span className="text-green-500">Copied!</span>
+          </>
+        ) : (
+          <>
+            <Copy className="size-3" />
+            <span>Copy</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
 export function ChatMessage({ message }: Props) {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
@@ -50,29 +84,46 @@ export function ChatMessage({ message }: Props) {
         {isUser ? (
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         ) : (
-          <div className="prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-headings:my-2 prose-code:text-xs prose-pre:text-xs">
+          <div className="prose prose-sm dark:prose-invert max-w-none break-words prose-p:my-2 prose-pre:my-3 prose-ul:my-2 prose-ol:my-2 prose-headings:my-3 prose-li:my-0.5">
             {message.content ? (
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
-                  pre({ children, ...props }) {
+                  pre({ children }) {
+                    // Extract language and code text from children
+                    const codeChild = Array.isArray(children) ? children[0] : children;
+                    let language = "";
+                    let codeText = "";
+
+                    if (codeChild && typeof codeChild === "object" && "props" in codeChild) {
+                      const codeProps = codeChild.props as { className?: string; children?: React.ReactNode };
+                      const match = codeProps.className?.match(/language-(\w+)/);
+                      language = match ? match[1] : "";
+                      codeText = typeof codeProps.children === "string" ? codeProps.children : String(codeProps.children ?? "");
+                    }
+
                     return (
-                      <pre className="relative overflow-x-auto rounded-lg bg-muted/50 p-3 text-xs" {...props}>
-                        {children}
-                      </pre>
+                      <div className="chat-code-block rounded-lg border border-border overflow-hidden my-3 not-prose">
+                        <CodeBlockHeader language={language} code={codeText.trimEnd()} />
+                        <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
+                          <code className={cn("font-mono", language && `language-${language}`)}>
+                            {codeText}
+                          </code>
+                        </pre>
+                      </div>
                     );
                   },
                   code({ className, children, ...props }) {
                     const isInline = !className;
                     if (isInline) {
                       return (
-                        <code className="rounded bg-muted px-1 py-0.5 text-xs font-mono" {...props}>
+                        <code className="rounded bg-muted px-1.5 py-0.5 text-[13px] font-mono" {...props}>
                           {children}
                         </code>
                       );
                     }
                     return (
-                      <code className={cn("text-xs font-mono", className)} {...props}>
+                      <code className={cn("text-[13px] font-mono", className)} {...props}>
                         {children}
                       </code>
                     );
@@ -86,8 +137,8 @@ export function ChatMessage({ message }: Props) {
                   },
                   table({ children, ...props }) {
                     return (
-                      <div className="overflow-x-auto my-2">
-                        <table className="border-collapse border border-border text-xs" {...props}>
+                      <div className="overflow-x-auto my-3">
+                        <table className="border-collapse border border-border text-sm" {...props}>
                           {children}
                         </table>
                       </div>
@@ -95,14 +146,14 @@ export function ChatMessage({ message }: Props) {
                   },
                   th({ children, ...props }) {
                     return (
-                      <th className="border border-border px-2 py-1 bg-muted/50 text-left font-medium" {...props}>
+                      <th className="border border-border px-3 py-1.5 bg-muted/50 text-left font-medium text-sm" {...props}>
                         {children}
                       </th>
                     );
                   },
                   td({ children, ...props }) {
                     return (
-                      <td className="border border-border px-2 py-1" {...props}>
+                      <td className="border border-border px-3 py-1.5 text-sm" {...props}>
                         {children}
                       </td>
                     );
