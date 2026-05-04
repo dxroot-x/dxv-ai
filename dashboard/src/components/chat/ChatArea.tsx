@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { flushSync } from "react-dom";
 import { useChatStore } from "@/stores/chat";
 import { useModelsStore } from "@/stores/models";
 import { useKeysStore } from "@/stores/keys";
@@ -74,9 +75,12 @@ export function ChatArea() {
 
   const [input, setInput] = useState("");
   const [greeting] = useState(() => getGreeting());
+  const [streamingContent, setStreamingContent] = useState<string | null>(null);
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const fullContentRef = useRef("");
 
   // Fetch models, keys, and sessions on mount
   useEffect(() => {
@@ -97,7 +101,7 @@ export function ChatArea() {
   // Auto-scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeMessages]);
+  }, [activeMessages, streamingContent]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -134,12 +138,14 @@ export function ChatArea() {
     // Add placeholder assistant message (fire-and-forget persist)
     const assistantMsg = await addMessage(sessionId, { role: "assistant", content: "" });
 
+    // Start streaming state with local useState (bypasses Zustand batching)
+    setStreamingMsgId(assistantMsg.id);
+    setStreamingContent("");
     setIsGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-
       const apiKey = keys[0]?.key;
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -168,8 +174,11 @@ export function ChatArea() {
         } catch {
           errMsg = errText || errMsg;
         }
+        flushSync(() => setStreamingContent(`⚠️ ${errMsg}`));
         updateMessageLocal(assistantMsg.id, `⚠️ ${errMsg}`);
-        await saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`);
+        saveMessage(sessionId!, assistantMsg.id, `⚠️ ${errMsg}`).catch(() => {});
+        setStreamingContent(null);
+        setStreamingMsgId(null);
         setIsGenerating(false);
         return;
       }
@@ -177,7 +186,9 @@ export function ChatArea() {
       const reader = res.body?.getReader();
       if (!reader) {
         updateMessageLocal(assistantMsg.id, "⚠️ No response body");
-        await saveMessage(sessionId!, assistantMsg.id, "⚠️ No response body");
+        saveMessage(sessionId!, assistantMsg.id, "⚠️ No response body").catch(() => {});
+        setStreamingContent(null);
+        setStreamingMsgId(null);
         setIsGenerating(false);
         return;
       }
@@ -185,6 +196,7 @@ export function ChatArea() {
       const decoder = new TextDecoder();
       let buffer = "";
       let fullContent = "";
+      fullContentRef.current = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -194,6 +206,7 @@ export function ChatArea() {
         const lines = buffer.split("\n");
         buffer = lines.pop() || "";
 
+        let chunkDelta = "";
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
           const data = line.slice(6).trim();
@@ -202,36 +215,48 @@ export function ChatArea() {
           try {
             const parsed = JSON.parse(data);
             const delta = parsed.choices?.[0]?.delta?.content;
-            if (delta) {
-              fullContent += delta;
-              updateMessageLocal(assistantMsg.id, fullContent);
-            }
+            if (delta) chunkDelta += delta;
           } catch {
             // skip malformed chunks
           }
         }
+
+        if (chunkDelta) {
+          fullContent += chunkDelta;
+          fullContentRef.current = fullContent;
+          // flushSync forces React to paint immediately, no batching
+          flushSync(() => setStreamingContent(fullContent));
+        }
       }
 
-      await saveMessage(sessionId!, assistantMsg.id, fullContent);
+      // Streaming done — commit to store and persist
+      updateMessageLocal(assistantMsg.id, fullContent);
+      setStreamingContent(null);
+      setStreamingMsgId(null);
+      saveMessage(sessionId!, assistantMsg.id, fullContent).catch(() => {});
 
       const currentSession = useChatStore.getState().sessions.find((s) => s.id === sessionId);
       if (currentSession?.title === "New Chat" && text.length > 0) {
         const title = text.length > 50 ? text.slice(0, 50) + "…" : text;
-        await updateSessionTitle(sessionId!, title);
+        updateSessionTitle(sessionId!, title).catch(() => {});
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
-        const currentContent = useChatStore.getState().activeMessages.find((m) => m.id === assistantMsg.id)?.content;
-        if (currentContent) {
-          await saveMessage(sessionId!, assistantMsg.id, currentContent);
+        // User cancelled — save what we have
+        const saved = fullContentRef.current;
+        if (saved) {
+          updateMessageLocal(assistantMsg.id, saved);
+          saveMessage(sessionId!, assistantMsg.id, saved).catch(() => {});
         }
       } else {
-        const currentContent = useChatStore.getState().activeMessages.find((m) => m.id === assistantMsg.id)?.content;
-        const errContent = (currentContent || "") + "\n\n⚠️ Connection error";
+        const saved = fullContentRef.current;
+        const errContent = (saved || "") + "\n\n⚠️ Connection error";
         updateMessageLocal(assistantMsg.id, errContent);
-        await saveMessage(sessionId!, assistantMsg.id, errContent);
+        saveMessage(sessionId!, assistantMsg.id, errContent).catch(() => {});
       }
     } finally {
+      setStreamingContent(null);
+      setStreamingMsgId(null);
       abortRef.current = null;
       setIsGenerating(false);
     }
@@ -349,13 +374,20 @@ export function ChatArea() {
         <>
           <div className="chat-messages-scroll flex-1 overflow-y-auto">
             <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-              {activeMessages.map((msg, idx) => (
-                <ChatMessage
-                  key={msg.id}
-                  message={msg}
-                  isStreaming={isGenerating && msg.role === "assistant" && idx === activeMessages.length - 1}
-                />
-              ))}
+              {activeMessages.map((msg) => {
+                // If this is the message being streamed, override content with local state
+                const isThisStreaming = streamingMsgId === msg.id && streamingContent !== null;
+                const displayMsg = isThisStreaming
+                  ? { ...msg, content: streamingContent }
+                  : msg;
+                return (
+                  <ChatMessage
+                    key={msg.id}
+                    message={displayMsg}
+                    isStreaming={isThisStreaming}
+                  />
+                );
+              })}
               <div ref={messagesEndRef} />
             </div>
           </div>
