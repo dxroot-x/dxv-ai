@@ -57,11 +57,18 @@ function generateId(): string {
 /*  Store                                                              */
 /* ------------------------------------------------------------------ */
 
+const SELECTED_MODEL_KEY = "hexos-chat-model";
+
+function getSavedModel(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem(SELECTED_MODEL_KEY) || "";
+}
+
 export const useChatStore = create<ChatState>()((set, get) => ({
   sessions: [],
   activeSessionId: null,
   activeMessages: [],
-  selectedModel: "cb/claude-sonnet-4",
+  selectedModel: getSavedModel(),
   isGenerating: false,
   loading: false,
 
@@ -129,7 +136,12 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     else set({ activeMessages: [] });
   },
 
-  setSelectedModel: (model) => set({ selectedModel: model }),
+  setSelectedModel: (model) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(SELECTED_MODEL_KEY, model);
+    }
+    set({ selectedModel: model });
+  },
 
   addMessage: async (sessionId, message) => {
     const msg: ChatMessage = {

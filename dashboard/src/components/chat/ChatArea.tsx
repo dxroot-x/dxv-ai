@@ -30,6 +30,7 @@ export function ChatArea() {
     saveMessage,
     updateSessionTitle,
     setIsGenerating,
+    setSelectedModel,
     fetchSessions,
   } = useChatStore();
 
@@ -49,6 +50,15 @@ export function ChatArea() {
     fetchKeys();
     fetchSessions();
   }, [fetchModels, fetchKeys, fetchSessions]);
+
+  // Auto-select first model if none selected or selected model not in list
+  useEffect(() => {
+    if (models.length > 0) {
+      if (!selectedModel || !models.some((m) => m.id === selectedModel)) {
+        setSelectedModel(models[0].id);
+      }
+    }
+  }, [selectedModel, models, setSelectedModel]);
 
   // Auto-scroll to bottom
   useEffect(() => {
